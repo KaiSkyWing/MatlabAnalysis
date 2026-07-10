@@ -11,7 +11,7 @@ addpath(genpath('/Users/kaiida/Documents/MATLAB/RetrievalRhythm-2ndTerm/function
 load('darktones.mat');
 load('freqpositions.mat');
 lw = 3;
-subjid = "19_takaokarizu";
+subjid = "22_Yasukora";
 % cues will be initialized per-selected WM load below
 cues_all = [];
 cues_same = [];
@@ -30,7 +30,7 @@ else
     end
 
     % Prompt the user to select which subdirectory inside "MyDatas" to use.
-    defaultMyDatas = fullfile(baseDir, 'MyDatas');
+    defaultMyDatas = fullfile(baseDir, 'Datas2');
     if exist(defaultMyDatas, 'dir')
         selectedDir = uigetdir(defaultMyDatas, 'Select participant folder containing CSV files');
         if selectedDir == 0
@@ -150,8 +150,8 @@ for setn = 1:max_sets
     cues_same = [cues_same; same_inp];
     cues_diff = [cues_diff; diff_inp];
     
-    rtnow = cues(cues(:,1)==1 & cues(:,2)<1500,2);
-    rtdiffnow = diff_inp(diff_inp(:,1)==1 & diff_inp(:,2)<1500 ,2);
+    rtnow = cues(cues(:,1)==1 & cues(:,2)<2500,2);
+    rtdiffnow = diff_inp(diff_inp(:,1)==1 & diff_inp(:,2)<2500 ,2);
     lenrtdiff = length(rtdiffnow);
 
 end
@@ -168,9 +168,9 @@ cues_all_is_diff = ~cues_all_is_same;
 % ####################################################################
 aveHRsame = mean(cues_same(:,1));
 aveHRdiff = mean(cues_diff(:,1));
-rtsame_cor = cues_same(cues_same(:,1)==1 & cues_same(:,2)<1500,2);
-rtdiff_cor = cues_diff(cues_diff(:,1)==1 & cues_diff(:,2)<1500,2);
-rtdiff_wro = cues_diff(cues_diff(:,1)==0 & cues_diff(:,2)<1500,2);
+rtsame_cor = cues_same(cues_same(:,1)==1 & cues_same(:,2)<2500,2);
+rtdiff_cor = cues_diff(cues_diff(:,1)==1 & cues_diff(:,2)<2500,2);
+rtdiff_wro = cues_diff(cues_diff(:,1)==0 & cues_diff(:,2)<2500,2);
 rtsame_cor = rtsame_cor(:);
 rtdiff_cor = rtdiff_cor(:);
 rtdiff_wro = rtdiff_wro(:);
@@ -184,7 +184,7 @@ medianRTdiff = median(rtdiff_cor);
 % ####################################################################
 niteration = 500;
 lwin = 50;
-timewidth = 1:1500;
+timewidth = 1:2500;
 plotyn = 0;
 disp('--- DEBUG: rtsame_cor ---')
 disp(size(rtsame_cor))
@@ -195,8 +195,8 @@ disp('--- DEBUG: cues_same ---')
 size(cues_same)
 disp(cues_same(1:10,:))
 sum(cues_same(:,1)==1)
-sum(cues_same(:,2)<1500)
-sum(cues_same(:,1)==1 & cues_same(:,2)<1500)
+sum(cues_same(:,2)<2500)
+sum(cues_same(:,1)==1 & cues_same(:,2)<2500)
 [zTFM,wtnow,iter_mean,iter_std,f,relThetaalpha,iter_relThetaalpha,relThetaalpha_peak,iter_relThetaalpha_peak,psdnow,iter_meanpsd,iter_stdpsd,psdz,wavenow,Fitresults,z_thetaalpha,peak_z,peakf_z,coi] = RT_TFM_v2(rtsame_cor, niteration, lwin, timewidth, plotyn);
 VarRecent = {zTFM,wtnow,iter_mean,iter_std,f,relThetaalpha,iter_relThetaalpha,relThetaalpha_peak,iter_relThetaalpha_peak,psdnow,iter_meanpsd,iter_stdpsd,psdz,wavenow,Fitresults,z_thetaalpha,peak_z,peakf_z,coi};
 VarNames = {'zTFM', 'wtnow', 'iter_mean', 'iter_std', 'f', 'relThetaalpha', 'iter_relThetaalpha', 'relThetaalpha_peak', 'iter_relThetaalpha_peak', 'psdnow', 'iter_meanpsd', 'iter_stdpsd', 'psdz', 'wavenow', 'fitresults','z_thetaalpha','peak_z','peakf_z','coi'};
@@ -225,7 +225,7 @@ set(gcf,'Position',[50,100,1600,350]);
 % Define colors for plotting
 dkt_nonrecent = 7; 
 dkt_recent = 1;
-rt_cutoff_filter = cues_all(:, 2) < 1500 & cues_all(:, 2) > 0;
+rt_cutoff_filter = cues_all(:, 2) < 2500 & cues_all(:, 2) > 0;
 
 % --- (5a) RT Distribution (Original Plot - Row 1, Col 1) ---
 % 【【【【【You may comment out this whole section】】】】】
@@ -331,7 +331,7 @@ ax.FontSize = fsize * 1.5;
 
 % Adjust Y-limits to span density (top) and strip plot (bottom)
 ylim([strip_plot_scaling * -2.5, max_overall_density * 1.1]); 
-xlim([0 1500]); 
+xlim([0 2500]); 
 
 xlabel('RT [ms]'); 
 %title('Combined RT Distribution & Strip Plot');

@@ -221,10 +221,10 @@ cues_diff = rmmissing(cues_diff);
 aveHRsame = mean(cues_same(:,1));
 aveHRdiff = mean(cues_diff(:,1));
 
-% これは反応時間のみを抽出してる。かつ、1500ms以内のものにしているのは、1500msの瞬間に回答のアルファベットが出るから、それ以降のものを無視する意味合い。
-rtsame_cor = cues_same(cues_same(:,1)==1 & cues_same(:,2)<1500,2);
-rtdiff_cor = cues_diff(cues_diff(:,1)==1 & cues_diff(:,2)<1500,2);
-rtdiff_wro = cues_diff(cues_diff(:,1)==0 & cues_diff(:,2)<1500,2);
+% これは反応時間のみを抽出してる。かつ、2500ms以内のものにしているのは、表示上の反応時間範囲を広げるためである。
+rtsame_cor = cues_same(cues_same(:,1)==1 & cues_same(:,2)<2500,2);
+rtdiff_cor = cues_diff(cues_diff(:,1)==1 & cues_diff(:,2)<2500,2);
+rtdiff_wro = cues_diff(cues_diff(:,1)==0 & cues_diff(:,2)<2500,2);
 % sameでwroを出してないのは、多分解析してないからというだけ。
 
 % 反応時間の平均および中央値を算出
@@ -238,7 +238,7 @@ medianRTdiff = median(rtdiff_cor);
 % 以下は複雑なものもあるので詳しくは聞いてください
 niteration = 500; % これは統計に用いるパラメータ
 lwin = 50; % これは波形抽出の滑らかさに当たるもの（移動平均の窓の長さ）
-timewidth = 1:1500; % 解析対象とする区間（今回は1500msで回答が出るのでそこまでとしている）
+timewidth = 1:2500; % 解析対象とする区間（反応時間の表示範囲を2500msまで拡張）
 plotyn = 0; % RT_TFM_v2関数でplotまでするかどうか。1にするとプロットする。
 
 % 以下はRT_TFM_v2.mの関数で解析してるので、そちらも参照。
@@ -294,7 +294,7 @@ end
 
 %<<<書きかえend>>>
 
-xlim([0 1500]);
+xlim([0 2500]);
 set(gca,'FontSize',16);
 ax = gca;
 ax.LineWidth = 2;

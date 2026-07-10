@@ -156,7 +156,7 @@ for pdx = 1:length(participantDirs)
 
     valid_rt_full = ...
         cues_all_p(:,2) > 0 & ...
-        cues_all_p(:,2) < 1500;
+        cues_all_p(:,2) < 2500;
 
     %% =============================================================
     %% VERSION 1 : RAW SPLIT

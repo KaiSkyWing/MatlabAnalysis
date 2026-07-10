@@ -11,7 +11,7 @@ else
     baseDir = fileparts(mf);
 end
 
-mydatasRoot = fullfile(baseDir, 'MyDatas');
+mydatasRoot = fullfile(baseDir, 'Datas2');
 if ~isfolder(mydatasRoot)
     warning('Directory not found: %s', mydatasRoot);
     return;
@@ -72,8 +72,8 @@ for k = 1:numel(csvFiles)
         data(:,2) = data(:,2) * 1000;
     end
 
-    cor_mask = data(:,1) == 1 & data(:,2) > 0 & data(:,2) < 1500;
-    wro_mask = data(:,1) == 0 & data(:,2) > 0 & data(:,2) < 1500;
+    cor_mask = data(:,1) == 1 & data(:,2) > 0 & data(:,2) < 2500;
+    wro_mask = data(:,1) == 0 & data(:,2) > 0 & data(:,2) < 2500;
     corRTs = data(cor_mask, 2);
     wroRTs = data(wro_mask, 2);
 
