@@ -1,6 +1,9 @@
 % ####################################################################
 % ###################### 1. SETUP AND INITIALIZATION ###################
 % ####################################################################
+close all;
+clear all;
+
 
 wmload = 3;
 allsets = [nan, 8, 5, 4, 3, 3, 2, 2];
@@ -11,7 +14,7 @@ addpath(genpath('/Users/kaiida/Documents/MATLAB/RetrievalRhythm-2ndTerm/function
 load('darktones.mat');
 load('freqpositions.mat');
 lw = 3;
-subjid = "22_Yasukora";
+subjid = "79_Hajime";
 % cues will be initialized per-selected WM load below
 cues_all = [];
 cues_same = [];
@@ -30,7 +33,7 @@ else
     end
 
     % Prompt the user to select which subdirectory inside "MyDatas" to use.
-    defaultMyDatas = fullfile(baseDir, 'Datas2');
+    defaultMyDatas = fullfile(baseDir, 'Datas4');
     if exist(defaultMyDatas, 'dir')
         selectedDir = uigetdir(defaultMyDatas, 'Select participant folder containing CSV files');
         if selectedDir == 0
@@ -76,6 +79,58 @@ for chosen = chosenPairs
     cues_all = [];
     cues_same = [];
     cues_diff = [];
+    %{
+    % ====================================================================
+    % ===== Z-SCORE SUMMARY & THRESHOLD COUNTS (LIMITED TO 4-13 Hz) ======
+    % ====================================================================
+    thresholds = [0, 0.5, 1.0, 1.5, 1.96, 5.0, 10.0];
+    target_freq_range = [4, 13];
+
+    conditions = {
+        'Recent (Same)',       VarRecent{strcmp(VarNames, 'zTFM')}, VarRecent{strcmp(VarNames, 'f')};
+        'Non-recent (Diff)',   VarNonrecent{strcmp(VarNames, 'zTFM')}, VarNonrecent{strcmp(VarNames, 'f')}
+        };
+
+    fprintf('\n======================================================\n');
+    fprintf('  Z-SCORE SUMMARY (4 - 13 Hz | WM Load: %d)\n', wmload);
+    fprintf('======================================================\n');
+
+    for c = 1:size(conditions, 1)
+        cond_name = conditions{c, 1};
+        z_map_full = conditions{c, 2}; % [frequencies x timepoints]
+        freq_vec   = conditions{c, 3}; % frequency vector in Hz
+
+        % Find row indices corresponding to 4 - 13 Hz
+        freq_mask = (freq_vec >= target_freq_range(1)) & (freq_vec <= target_freq_range(2));
+
+        % Subselect frequency rows
+        z_map = z_map_full(freq_mask, :);
+        sub_freqs = freq_vec(freq_mask);
+
+        % 1. Peak Z-score inside 4-13 Hz
+        [max_z, max_linear_idx] = max(z_map(:));
+        [f_sub_idx, t_idx] = ind2sub(size(z_map), max_linear_idx);
+
+        peak_time_ms = timewidth(t_idx);
+        peak_freq_hz = sub_freqs(f_sub_idx);
+
+        fprintf('\nCondition: %s\n', cond_name);
+        fprintf('  Band evaluated: %.2f - %.2f Hz\n', min(sub_freqs), max(sub_freqs));
+        fprintf('  Peak Z-score  : %.4f\n', max_z);
+        fprintf('  Time          : %d ms\n', peak_time_ms);
+        fprintf('  Frequency     : %.2f Hz\n', peak_freq_hz);
+
+        % 2. Threshold counts within 4-13 Hz band
+        total_pts = numel(z_map);
+        fprintf('  Threshold Counts (Total Matrix Points = %d):\n', total_pts);
+        for th = thresholds
+            n_above = sum(z_map(:) > th);
+            pct_above = (n_above / total_pts) * 100;
+            fprintf('    Z > %-4.2f : %8d points (%6.2f%%)\n', th, n_above, pct_above);
+        end
+    end
+    fprintf('======================================================\n\n');
+    %}
 
 % ####################################################################
 % ######################## DATA LOADING & CLEANING #####################

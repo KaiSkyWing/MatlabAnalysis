@@ -11,7 +11,7 @@ else
     baseDir = fileparts(mf);
 end
 
-mydatasRoot = fullfile(baseDir, 'Datas2');
+mydatasRoot = fullfile(baseDir, 'Datas4');
 if ~isfolder(mydatasRoot)
     warning('Directory not found: %s', mydatasRoot);
     return;
@@ -149,14 +149,24 @@ set(fig,'Position',[200,200,1000,420]);
 clf;
 
 b = bar(values, 'grouped');
+disp(values)
+disp(b)
+disp(size(b))
 % define colormap array and apply
 cmap = [0.2 0.6 0.8; 0.8 0.3 0.3];
 colormap(cmap);
 
-% Color each bar group
-for bi = 1:size(values,2)
-    b(bi).FaceColor = 'flat';
-    b(bi).CData = repmat(cmap(bi,:), n, 1);
+% A single data row is plotted as one Bar object with two categories.
+if numel(b) == 1
+    b.FaceColor = 'flat';
+    b.CData = cmap;
+else
+    for bi = 1:min(numel(b), size(values,2))
+        if isa(b(bi), 'matlab.graphics.chart.primitive.Bar')
+            b(bi).FaceColor = 'flat';
+            b(bi).CData = repmat(cmap(bi,:), n, 1);
+        end
+    end
 end
 
 hold on;

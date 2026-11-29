@@ -1,0 +1,520 @@
+% ####################################################################
+% ###################### 1. SETUP AND INITIALIZATION ###################
+% ####################################################################
+close all;
+clear all;
+
+wmload = 3;
+allsets = [nan, 8, 5, 4, 3, 3, 2, 2];
+trialseach = [nan, 40, 60, 80 100 120 140 160];
+addpath(genpath('/Users/kaiida/Documents/MATLAB/RetrievalRhythm-2ndTerm/exgfit.m'));
+addpath(genpath('/Users/kaiida/Documents/MATLAB/RetrievalRhythm-2ndTerm/exgauss'));
+addpath(genpath('/Users/kaiida/Documents/MATLAB/RetrievalRhythm-2ndTerm/functions'));
+load('darktones.mat');
+load('freqpositions.mat');
+lw = 3;
+subjid = "79_Hajime";
+% cues will be initialized per-selected WM load below
+cues_all = [];
+cues_same = [];
+cues_diff = [];
+rt1diff = [];
+rt2diff = [];
+max_sets = allsets(wmload);
+max_trials_per_set = trialseach(wmload);
+
+% Determine data directory relative to this script so relative paths work
+mf = mfilename('fullpath');
+if isempty(mf)
+    baseDir = fileparts(which(mfilename));
+else
+    baseDir = fileparts(mf);
+    end
+
+    % Prompt the user to select which subdirectory inside "MyDatas" to use.
+    defaultMyDatas = fullfile(baseDir, 'Datas4');
+    if exist(defaultMyDatas, 'dir')
+        selectedDir = uigetdir(defaultMyDatas, 'Select participant folder containing CSV files');
+        if selectedDir == 0
+            error('No directory selected. Aborting.');
+        end
+        dataDir = selectedDir;
+    else
+        error('MyDatas folder not found under %s', baseDir);
+    end
+
+    % Discover available CSV files and extract pair/set numbers
+    fileList = dir(fullfile(dataDir, '*.csv'));
+    pairNums = nan(length(fileList),1);
+    setNums = nan(length(fileList),1);
+    for k = 1:length(fileList)
+        nm = fileList(k).name;
+        t = regexp(nm, '_pair(\d+)_set(\d+)\.csv$', 'tokens', 'once');
+        if ~isempty(t)
+            pairNums(k) = str2double(t{1});
+            setNums(k) = str2double(t{2});
+        end
+    end
+    availablePairs = unique(pairNums(~isnan(pairNums)))';
+    if isempty(availablePairs)
+        error('No matching CSV files with pattern "_pairN_setM.csv" found in %s', dataDir);
+    end
+
+    % Let user pick which pair(s) (WM loads) to process
+    pairOptions = arrayfun(@(p) sprintf('pair%d', p), availablePairs, 'UniformOutput', false);
+    [sel, ok] = listdlg('PromptString', 'Select WM load(s) (pairs) to process', 'SelectionMode', 'multiple', 'ListString', pairOptions, 'ListSize', [240 200]);
+    if ok == 0
+        error('No pairs selected. Aborting.');
+    end
+    chosenPairs = availablePairs(sel);
+
+% Loop over each selected WM load (pair) and run the full analysis, producing separate figures
+for chosen = chosenPairs
+    wmload = chosen;
+    max_sets = allsets(wmload);
+    max_trials_per_set = trialseach(wmload);
+
+    % Initialize per-wmload accumulators
+    cues_all = [];
+    cues_same = [];
+    cues_diff = [];
+
+% ####################################################################
+% ######################## DATA LOADING & CLEANING #####################
+% ####################################################################
+for setn = 1:max_sets
+    % Look for any CSV file matching the expected pair/set pattern in the selected folder
+    pattern = fullfile(dataDir, ['*' '_pair' num2str(wmload) '_set' num2str(setn) '.csv']);
+    fl = dir(pattern);
+    if isempty(fl)
+        warning('Set %d file for pair %d not found in %s. Skipping.', setn, wmload, dataDir);
+        continue;
+    end
+    filename = fullfile(dataDir, fl(1).name);
+    cues = readmatrix(filename);
+    
+    if size(cues,1) < size(cues,2)
+        cues = cues';
+    end
+    
+    % --- AUTOMATIC RT UNIT CONVERSION ---
+    rt_data = cues(:, 5);
+    valid_rt = rt_data(~isnan(rt_data) & rt_data > 0);
+    
+    if ~isempty(valid_rt) && max(valid_rt) < 5 
+        cues(:, 5) = cues(:, 5) * 1000;
+        disp(['Set ' num2str(setn) ': RT data converted from seconds to milliseconds.']);
+    end
+    % --- END AUTOMATIC RT UNIT CONVERSION ---
+    
+    % 1. Find the WMload unique color identifiers used in the entire set.
+    all_color_indices = cues(:, 3);
+    unique_identifiers = unique(all_color_indices(~isnan(all_color_indices)));
+    
+    if length(unique_identifiers) > wmload
+        unique_identifiers = unique_identifiers(1:wmload);
+    elseif length(unique_identifiers) < wmload
+        warning('Set %d contains fewer than %d unique color identifiers.', setn, wmload);
+    end
+    
+    appeared_map = containers.Map('KeyType', 'double', 'ValueType', 'logical');
+    for id = unique_identifiers'
+        appeared_map(id) = false;
+    end
+    
+    completeidx = 0;
+    
+    for i = 1:length(cues)
+        current_color_index = cues(i, 3);
+        
+        if isKey(appeared_map, current_color_index)
+            appeared_map(current_color_index) = true;
+        end
+        
+        if all(cell2mat(appeared_map.values))
+            completeidx = i;
+            break;
+        end
+    end
+    
+    if completeidx == 0
+        warning('Complete index not found in set %d. Skipping set.', setn);
+        continue;
+    end
+    
+    cues = cues(completeidx:end,:);
+    
+    same_inp = cues(logical([0;cues(2:end,3)==cues(1:end-1,3)]),:);
+    diff_inp = cues(logical([1;cues(2:end,3)~=cues(1:end-1,3)]),:);
+    
+    % Append data to accumulators
+    cues_all = [cues_all; cues];
+    cues_same = [cues_same; same_inp];
+    cues_diff = [cues_diff; diff_inp];
+    
+    rtnow = cues(cues(:,1)==1 & cues(:,5) > 0 & cues(:,5)<2500,5);
+    rtdiffnow = diff_inp(diff_inp(:,1)==1 & diff_inp(:,5) > 0 & diff_inp(:,5)<2500 ,5);
+    lenrtdiff = length(rtdiffnow);
+
+end
+cues_all = rmmissing(cues_all);
+cues_same = rmmissing(cues_same);
+cues_diff = rmmissing(cues_diff);
+
+% --- NEW: CALCULATE SAME/DIFF FILTERS FOR THE FULL TIMELINE (Needed for strip plot) ---
+cues_all_is_same = logical([0; cues_all(2:end, 3) == cues_all(1:end-1, 3)]);
+cues_all_is_diff = ~cues_all_is_same;
+
+% ####################################################################
+% ################### BEHAVIORAL STATS CALCULATION ###################
+% ####################################################################
+aveHRsame = mean(cues_same(:,1));
+aveHRdiff = mean(cues_diff(:,1));
+rtsame_cor = cues_same(cues_same(:,1)==1 & cues_same(:,5) > 0 & cues_same(:,5)<2500,5);
+rtdiff_cor = cues_diff(cues_diff(:,1)==1 & cues_diff(:,5) > 0 & cues_diff(:,5)<2500,5);
+rtdiff_wro = cues_diff(cues_diff(:,1)==0 & cues_diff(:,5) > 0 & cues_diff(:,5)<2500,5);
+rtsame_cor = rtsame_cor(:);
+rtdiff_cor = rtdiff_cor(:);
+rtdiff_wro = rtdiff_wro(:);
+aveRTsame = mean(rtsame_cor);
+aveRTdiff = mean(rtdiff_cor);
+medianRTsame = median(rtsame_cor);
+medianRTdiff = median(rtdiff_cor);
+
+% ####################################################################
+% ####################### 4. RT-TFM ANALYSIS SETUP ######################
+% ####################################################################
+niteration = 500;
+lwin = 50;
+timewidth = 1:1500;
+plotyn = 0;
+disp('--- DEBUG: rtsame_cor ---')
+disp(size(rtsame_cor))
+disp(sum(isnan(rtsame_cor)))
+disp(sum(isinf(rtsame_cor)))
+disp(isempty(rtsame_cor))
+disp('--- DEBUG: cues_same ---')
+size(cues_same)
+disp(cues_same(1:10,:))
+sum(cues_same(:,1)==1)
+sum(cues_same(:,5) > 0 & cues_same(:,5)<2500)
+sum(cues_same(:,1)==1 & cues_same(:,5) > 0 & cues_same(:,5)<2500)
+[zTFM,wtnow,iter_mean,iter_std,f,relThetaalpha,iter_relThetaalpha,relThetaalpha_peak,iter_relThetaalpha_peak,psdnow,iter_meanpsd,iter_stdpsd,psdz,wavenow,Fitresults,z_thetaalpha,peak_z,peakf_z,coi] = RT_TFM_v2(rtsame_cor, niteration, lwin, timewidth, plotyn);
+VarRecent = {zTFM,wtnow,iter_mean,iter_std,f,relThetaalpha,iter_relThetaalpha,relThetaalpha_peak,iter_relThetaalpha_peak,psdnow,iter_meanpsd,iter_stdpsd,psdz,wavenow,Fitresults,z_thetaalpha,peak_z,peakf_z,coi};
+VarNames = {'zTFM', 'wtnow', 'iter_mean', 'iter_std', 'f', 'relThetaalpha', 'iter_relThetaalpha', 'relThetaalpha_peak', 'iter_relThetaalpha_peak', 'psdnow', 'iter_meanpsd', 'iter_stdpsd', 'psdz', 'wavenow', 'fitresults','z_thetaalpha','peak_z','peakf_z','coi'};
+[zTFM,wtnow,iter_mean,iter_std,f,relThetaalpha,iter_relThetaalpha,relThetaalpha_peak,iter_relThetaalpha_peak,psdnow,iter_meanpsd,iter_stdpsd,psdz,wavenow,Fitresults,z_thetaalpha,peak_z,peakf_z,coi] = RT_TFM_v2(rtdiff_cor, niteration, lwin, timewidth, plotyn);
+VarNonrecent = {zTFM,wtnow,iter_mean,iter_std,f,relThetaalpha,iter_relThetaalpha,relThetaalpha_peak,iter_relThetaalpha_peak,psdnow,iter_meanpsd,iter_stdpsd,psdz,wavenow,Fitresults,z_thetaalpha,peak_z,peakf_z,coi};
+waveidx = find(strcmp(VarNames, 'wavenow'));
+
+% ####################################################################
+% ########################## 5. FIGURE PLOTTING ######################
+% ####################################################################
+
+fsize = 10;
+% Derive age from the selected data directory name (e.g. '18_Tanaka')
+[~, dataDirName] = fileparts(dataDir);
+tkn = regexp(dataDirName, '^(\d+)', 'tokens', 'once');
+if ~isempty(tkn)
+    ageNum = tkn{1};
+else
+    ageNum = 'XX';
+end
+
+fig1name = sprintf('01_%sy_%dpair_freq', ageNum, wmload);
+figure('Name', fig1name); % Main figure (RT-TFM analysis)
+set(gcf,'Position',[50,100,1600,350]);
+
+% Define colors for plotting
+dkt_nonrecent = 7; 
+dkt_recent = 1;
+rt_cutoff_filter = cues_all(:, 5) > 0 & cues_all(:, 5) < 2500;
+
+% --- (5a) RT Distribution (Original Plot - Row 1, Col 1) ---
+% 【【【【【You may comment out this whole section】】】】】
+% 
+% subplot(2,6,1);
+% yyaxis right
+% dkt = dkt_nonrecent;
+% area(VarNonrecent{waveidx}, ...
+%     'FaceColor', darktones{dkt}, ...
+%     'FaceAlpha', 0.4, ...
+%     'LineWidth', 2, ...
+%     'EdgeColor', darktones{dkt});
+% ylim([0 max(VarNonrecent{waveidx})*1.1]);
+% yyaxis left
+% dkt1 = dkt_recent;
+% area(VarRecent{waveidx}, ...
+%     'LineStyle', ':', ...
+%     'FaceColor', darktones{dkt1}, ...
+%     'FaceAlpha', 0.1, ...
+%     'LineWidth', 2, ...
+%     'EdgeColor', darktones{dkt1}, ...
+%     'EdgeAlpha', 0.5);
+% ylim([0 max(VarRecent{waveidx})*1.1]);
+% ax = gca;
+% ax.LineWidth = 2;
+% ax.TickDir = 'out';
+% ax.FontName = 'arial';
+% ax.FontSize = fsize;
+% xlabel('RT [ms]');
+% ylabel('Density');
+% ax.YAxis(1).Color = darktones{dkt1};
+% ax.YAxis(2).Color = darktones{dkt};
+
+
+% --- (5b) RAW RT STRIP PLOT (NEW, SEPARATE FIGURE) ---
+fig2name = sprintf('01_%sy_%dpair_dist', ageNum, wmload);
+figure('Name', fig2name);
+set(gcf,'Position',[100, 100, 700, 500]); 
+
+% Prepare RGB colors
+dkt_nonrecent_rgb = darktones{dkt_nonrecent};
+dkt_recent_rgb = darktones{dkt_recent};
+alpha_val_fill = 0.3; 
+alpha_val_edge = 0.5; % <<< Increased alpha for the edge
+jitter_range = 0.025; 
+
+hold on;
+
+% 1. DETERMINE SCALING FACTOR for the Strip Plot
+max_overall_density = max(max(VarRecent{waveidx}), max(VarNonrecent{waveidx}));
+strip_plot_scaling = max_overall_density * 0.25;
+
+% 2. PLOT STRIP DATA (Scatter Plots, Below the X-Axis)
+
+% --- Recent (Same) Strip Plot ---
+is_same_valid = cues_all_is_same & rt_cutoff_filter;
+X_recent = cues_all(is_same_valid, 5);
+Y_recent_base = -strip_plot_scaling * 0.5;
+Y_recent = Y_recent_base + (rand(size(X_recent)) - 0.5) * (strip_plot_scaling * 0.3); % Add jitter
+
+hRecentStrip = scatter(X_recent, Y_recent, 15, ...
+    'MarkerFaceColor', dkt_recent_rgb, ...
+    'MarkerEdgeColor', dkt_recent_rgb, ...
+    'MarkerFaceAlpha', alpha_val_fill, 'MarkerEdgeAlpha', alpha_val_edge); % <<< Edge transparency set higher
+
+% --- Non-Recent (Diff) Strip Plot ---
+is_diff_valid = cues_all_is_diff & rt_cutoff_filter;
+X_nonrecent = cues_all(is_diff_valid, 5);
+Y_nonrecent_base = -strip_plot_scaling * 1.5;
+Y_nonrecent = Y_nonrecent_base + (rand(size(X_nonrecent)) - 0.5) * (strip_plot_scaling * 0.3); % Add jitter
+
+hNonrecentStrip = scatter(X_nonrecent, Y_nonrecent, 15, ...
+    'MarkerFaceColor', dkt_nonrecent_rgb, ...
+    'MarkerEdgeColor', dkt_nonrecent_rgb, ...
+    'MarkerFaceAlpha', alpha_val_fill, 'MarkerEdgeAlpha', alpha_val_edge); % <<< Edge transparency set higher
+
+
+% 3. PLOT DENSITY (Area Plots, using the positive range)
+
+% Plot Non-Recent Density 
+area(VarNonrecent{waveidx}, ...
+    'FaceColor', darktones{dkt_nonrecent}, ...
+    'FaceAlpha', 0.4, ...
+    'LineWidth', 2, ...
+    'EdgeColor', darktones{dkt_nonrecent});
+
+% Plot Recent Density 
+area(VarRecent{waveidx}, ...
+    'LineStyle', ':', ...
+    'FaceColor', darktones{dkt_recent}, ...
+    'FaceAlpha', 0.1, ...
+    'LineWidth', 2, ...
+    'EdgeColor', darktones{dkt_recent}, ...
+    'EdgeAlpha', 0.5);
+
+
+% 4. FINAL AXIS ADJUSTMENTS
+ax = gca;
+ax.LineWidth = 2;
+ax.TickDir = 'out';
+ax.FontName = 'arial';
+ax.FontSize = fsize * 1.5;
+
+% Adjust Y-limits to span density (top) and strip plot (bottom)
+ylim([strip_plot_scaling * -2.5, max_overall_density * 1.1]); 
+xlim([0 1500]); 
+
+xlabel('RT [ms]'); 
+%title('Combined RT Distribution & Strip Plot');
+
+% --- ADD LABELS FOR STRIP PLOT ---
+% Use text annotations, placed near the Y-axis (X=0)
+%text(0, Y_recent_base, ' Same', 'VerticalAlignment', 'middle', 'FontSize', fsize, 'Color', dkt_recent_rgb);
+%text(0, Y_nonrecent_base, ' Diff', 'VerticalAlignment', 'middle', 'FontSize', fsize, 'Color', dkt_nonrecent_rgb);
+
+% --- Adjust Y-axis to show density scale and suppress arbitrary strip labels ---
+% Find a suitable maximum positive tick mark for density display
+density_tick_max = ceil(max_overall_density * 100) / 100;
+y_ticks_pos = linspace(0, density_tick_max, 3); 
+y_labels_pos = arrayfun(@(x) sprintf('%.2f', x), y_ticks_pos, 'UniformOutput', false);
+
+% Combine zero and positive ticks for the final display
+set(ax, 'YTick', y_ticks_pos, 'YTickLabel', y_labels_pos); 
+ylabel('Density'); 
+set(ax, 'box', 'off');
+
+% Add legend indicating color meaning (red = successive, blue = not successive)
+try
+    legend([hRecentStrip, hNonrecentStrip], {'successive', 'non-successive'}, 'Location', 'southeast');
+catch
+    % If handles are missing for any reason, fall back to a simple legend
+    legend({'suc. (successive)', 'not successive'}, 'Location', 'southeast');
+end
+
+
+% --- RETURN TO MAIN FIGURE (Figure 1) ---
+figure(1);
+
+% ####################################################################
+% ########################## FIGURE PLOTTING: Z-TFM ####################
+% ####################################################################
+zTFMidx = find(strcmp(VarNames, 'zTFM'));
+coiidx = find(strcmp(VarNames, 'coi'));
+coi = VarRecent{coiidx};
+subplot(2,6,2);
+imagesc(VarRecent{zTFMidx});
+    hold on;
+    area(coi,'FaceColor','w','FaceAlpha',0.5,'LineWidth',2,'EdgeColor','none');
+    axis xy
+    yticks([pos4,pos8,pos16,pos32]);
+    yticklabels([4,8,16,32]);
+    ylim([pos3 35]);
+    set(gca,'FontSize',fsize);
+% Close loop over chosenPairs
+end
+    ax = gca;
+    ax.LineWidth = 2;
+    ax.TickDir = 'out';
+    ax.FontName = 'arial';
+    set(ax,'box','off');
+    xlabel('Time [ms]');
+    ylabel('Frequency [Hz]');
+    set(gca,'FontSize',fsize);
+    cb = colorbar;
+    cb.Label.String = 'Z value';
+    cb.Color = 'white';
+    cb.Location = 'east';
+    set(gca,'FontSize',fsize);
+    caxis([0 3]);
+    
+    
+subplot(2,6,8);
+imagesc(VarNonrecent{zTFMidx});
+    hold on;
+    area(coi,'FaceColor','w','FaceAlpha',0.5,'LineWidth',2,'EdgeColor','none');
+    axis xy
+    yticks([pos4,pos8,pos16,pos32]);
+    yticklabels([4,8,16,32]);
+    ylim([pos3 35]);
+    set(gca,'FontSize',fsize);
+    ax = gca;
+    ax.LineWidth = 2;
+    ax.TickDir = 'out';
+    ax.FontName = 'arial';
+    set(ax,'box','off');
+    xlabel('Time [ms]');
+    ylabel('Frequency [Hz]');
+    set(gca,'FontSize',fsize);
+    cb = colorbar;
+    cb.Label.String = 'Z value';
+    cb.Color = 'white';
+    cb.Location = 'east';
+    set(gca,'FontSize',fsize);
+    caxis([0 3]);
+    
+% ####################################################################
+% ########################### FIGURE PLOTTING: PSD #####################
+% ####################################################################
+subplot(2,6,4);
+psdnow = VarRecent{find(strcmp(VarNames,'psdnow'))};
+iter_meanpsd = VarRecent{find(strcmp(VarNames,'iter_meanpsd'))};
+iter_stdpsd = VarRecent{find(strcmp(VarNames,'iter_stdpsd'))};
+dkt = dkt_recent;
+hold on;
+    plot(iter_meanpsd,':','LineWidth',5,'Color',darktones{dkt});
+    ar = area([iter_meanpsd - iter_stdpsd, 2.*iter_stdpsd], 'LineWidth',1,'LineStyle',':','FaceColor','k','FaceAlpha',0.1,'EdgeColor','k');
+    set(ar(1),'FaceColor','none');
+    plot(psdnow,'LineWidth',5,'Color',darktones{dkt});
+    xticks([pos4,pos8,pos16,pos32]);
+    xticklabels([4,8,16,32]);
+    xlim([pos3 35]);
+    ax = gca;
+    ax.LineWidth = 2;
+    ax.TickDir = 'out';
+    ax.FontName = 'arial';
+    set(ax,'box','off');
+    xlabel('Frequency [Hz]');
+    ylabel('Amp. [a.u.]');
+    set(gca,'FontSize',fsize);
+ylim padded;
+subplot(2,6,10);
+psdnow = VarNonrecent{find(strcmp(VarNames,'psdnow'))};
+iter_meanpsd = VarNonrecent{find(strcmp(VarNames,'iter_meanpsd'))};
+iter_stdpsd = VarNonrecent{find(strcmp(VarNames,'iter_stdpsd'))};
+dkt = dkt_nonrecent;
+hold on;
+    plot(iter_meanpsd,':','LineWidth',5,'Color',darktones{dkt});
+    ar = area([iter_meanpsd - iter_stdpsd, 2.*iter_stdpsd], 'LineWidth',1,'LineStyle',':','FaceColor','k','FaceAlpha',0.1,'EdgeColor','k');
+    set(ar(1),'FaceColor','none');
+    plot(psdnow,'LineWidth',5,'Color',darktones{dkt});
+    xticks([pos4,pos8,pos16,pos32]);
+    xticklabels([4,8,16,32]);
+    xlim([pos3 35]);
+    ax = gca;
+    ax.LineWidth = 2;
+    ax.TickDir = 'out';
+    ax.FontName = 'arial';
+    set(ax,'box','off');
+    xlabel('Frequency [Hz]');
+    ylabel('Amp. [a.u.]');
+    set(gca,'FontSize',fsize);
+ylim padded;
+subplot(2,6,3);
+psdz = VarRecent{find(strcmp(VarNames,'psdz'))};
+dkt = dkt_recent;
+hold on;
+    plot(psdz,'LineWidth',5,'Color',darktones{dkt});
+    yline(0);
+    xticks([pos4,pos8,pos16,pos32]);
+    xticklabels([4,8,16,32]);
+    ylim([-2.5 4]);
+    xlim([pos3 35]);
+    ax = gca;
+    ax.LineWidth = 2;
+    ax.TickDir = 'out';
+    ax.FontName = 'arial';
+    set(ax,'box','off');
+    xlabel('Frequency [Hz]');
+    ylabel('Z-Amp. [a.u.]');
+    set(gca,'FontSize',fsize);
+
+subplot(2,6,9);
+psdz = VarNonrecent{find(strcmp(VarNames,'psdz'))};
+dkt = dkt_nonrecent;
+hold on;
+    plot(psdz,'LineWidth',5,'Color',darktones{dkt});
+    yline(0);
+    xticks([pos4,pos8,pos16,pos32]);
+    xticklabels([4,8,16,32]);
+    ylim([-2.5 4]);
+    xlim([pos3 35]);
+    ax = gca;
+    ax.LineWidth = 2;
+    ax.TickDir = 'out';
+    ax.FontName = 'arial';
+    set(ax,'box','off');
+    xlabel('Frequency [Hz]');
+    ylabel('Z-Amp. [a.u.]');
+    set(gca,'FontSize',fsize);
+
+% Save each named figure in the selected participant folder.
+figures = findall(groot, 'Type', 'figure');
+for fig_idx = 1:numel(figures)
+    fig = figures(fig_idx);
+    figName = get(fig, 'Name');
+    if isempty(figName)
+        continue;
+    end
+    saveas(fig, fullfile(dataDir, [figName '.png']));
+end
