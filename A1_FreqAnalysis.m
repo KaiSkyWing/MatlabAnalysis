@@ -69,6 +69,12 @@ else
     end
     chosenPairs = availablePairs(sel);
 
+% Keep figure handles so all generated figures can be saved after plotting.
+freqFigures = {};
+distFigures = {};
+freqFileNames = {};
+distFileNames = {};
+
 % Loop over each selected WM load (pair) and run the full analysis, producing separate figures
 for chosen = chosenPairs
     wmload = chosen;
@@ -266,15 +272,21 @@ waveidx = find(strcmp(VarNames, 'wavenow'));
 fsize = 10;
 % Derive age from the selected data directory name (e.g. '18_Tanaka')
 [~, dataDirName] = fileparts(dataDir);
-tkn = regexp(dataDirName, '^(\d+)', 'tokens', 'once');
-if ~isempty(tkn)
-    ageNum = tkn{1};
+nameParts = regexp(dataDirName, '^([^_]+)_(.+)$', 'tokens', 'once');
+if ~isempty(nameParts)
+    ageNum = regexp(nameParts{1}, '^\d+', 'match', 'once');
+    participantName = nameParts{2};
+    if isempty(ageNum)
+        ageNum = 'XX';
+    end
 else
     ageNum = 'XX';
+    participantName = dataDirName;
 end
 
-fig1name = sprintf('00_%sy_%dpair_freq', ageNum, wmload);
-figure('Name', fig1name); % Main figure (RT-TFM analysis)
+fig1name = sprintf('%s_%sy_%dpair_freq', participantName, ageNum, wmload);
+freqFigures{end + 1} = figure('Name', fig1name); % Main figure (RT-TFM analysis)
+freqFileNames{end + 1} = fig1name;
 set(gcf,'Position',[50,100,1600,350]);
 
 % Define colors for plotting
@@ -316,8 +328,9 @@ rt_cutoff_filter = cues_all(:, 2) < 2500 & cues_all(:, 2) > 0;
 
 
 % --- (5b) RAW RT STRIP PLOT (NEW, SEPARATE FIGURE) ---
-fig2name = sprintf('00_%sy_%dpair_dist', ageNum, wmload);
-figure('Name', fig2name);
+fig2name = sprintf('%s_%sy_%dpair_dist', participantName, ageNum, wmload);
+distFigures{end + 1} = figure('Name', fig2name);
+distFileNames{end + 1} = fig2name;
 set(gcf,'Position',[100, 100, 700, 500]); 
 
 % Prepare RGB colors
@@ -416,8 +429,8 @@ catch
 end
 
 
-% --- RETURN TO MAIN FIGURE (Figure 1) ---
-figure(1);
+% --- RETURN TO THE CURRENT MAIN FIGURE ---
+figure(freqFigures{end});
 
 % ####################################################################
 % ########################## FIGURE PLOTTING: Z-TFM ####################
@@ -434,8 +447,6 @@ imagesc(VarRecent{zTFMidx});
     yticklabels([4,8,16,32]);
     ylim([pos3 35]);
     set(gca,'FontSize',fsize);
-% Close loop over chosenPairs
-end
     ax = gca;
     ax.LineWidth = 2;
     ax.TickDir = 'out';
@@ -541,6 +552,7 @@ hold on;
     xlabel('Frequency [Hz]');
     ylabel('Z-Amp. [a.u.]');
     set(gca,'FontSize',fsize);
+
 subplot(2,6,9);
 psdz = VarNonrecent{find(strcmp(VarNames,'psdz'))};
 dkt = dkt_nonrecent;
@@ -559,3 +571,18 @@ hold on;
     xlabel('Frequency [Hz]');
     ylabel('Z-Amp. [a.u.]');
     set(gca,'FontSize',fsize);
+
+end
+
+% Select the output folder once all figures have been generated, then save them.
+outputDir = uigetdir(baseDir, 'Select directory to save generated graphs');
+if isequal(outputDir, 0)
+    error('No output directory selected. Graphs were not saved.');
+end
+
+for k = 1:numel(freqFigures)
+    saveas(freqFigures{k}, fullfile(outputDir, [freqFileNames{k} '.png']));
+end
+for k = 1:numel(distFigures)
+    saveas(distFigures{k}, fullfile(outputDir, [distFileNames{k} '.png']));
+end

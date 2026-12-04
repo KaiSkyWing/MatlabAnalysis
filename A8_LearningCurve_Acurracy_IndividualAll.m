@@ -25,23 +25,27 @@ accuracy_array_complete = [];
 
 datasetOptions = {
     {'Datas1', 'Datas2', 'Datas3', 'Datas4'}, ...
+    {'Datas5'}, ...
     {'DatasOld'}, ...
     {'DatasYoung'}, ...
     {'DatasYoungPrev'}, ...
     {'DatasYoungAfter'}, ...
     {'Datas1', 'Datas2', 'Datas3', 'Datas4'}, ...
     {'Datas1', 'Datas2', 'Datas3', 'Datas4'}, ...
-    {'Datas1', 'Datas2', 'Datas3', 'Datas4'}
+    {'Datas1', 'Datas2', 'Datas3', 'Datas4'}, ...
+    {'SelectedIndividuals'}
 };
 datasetLabels = {
     'Datas1, Datas2, Datas3, Datas4', ...
+    'Datas5', ...
     'DatasOld', ...
     'DatasYoung', ...
     'DatasYoungPrev', ...
     'DatasYoungAfter', ...
     'Individual', ...
     'LaterIndividual', ...
-    'Individual All'
+    'Individual All', ...
+    'SelectedIndividuals'
 };
 [selectedDataset, ok] = listdlg( ...
     'PromptString', 'Select dataset to analyze', ...
@@ -54,9 +58,18 @@ end
 data_dirs = datasetOptions{selectedDataset};
 selectedParticipant = '';
 reactionTimeColumn = 2;
+selectedIndividualsDataset = numel(datasetOptions);
 if selectedDataset == 7
     data_dirs = {'Datas1', 'Datas2', 'Datas3', 'Datas4'};
     reactionTimeColumn = 5;
+end
+if selectedDataset == selectedIndividualsDataset
+    selectedIndividualsDir = uigetdir(pwd, ...
+        'Select directory containing individual participant folders');
+    if isequal(selectedIndividualsDir, 0)
+        error('No directory selected. Aborting.');
+    end
+    data_dirs = {selectedIndividualsDir};
 end
 if selectedDataset == 7
     participant_names = {};
@@ -337,8 +350,12 @@ end
 
 fprintf('\nDone! Generating figures for %d significant subjects.\n', size(RT_array_complete, 2));
 
-if selectedDataset == 8
-    outputDirectory = 'LearningCurve';
+if ismember(selectedDataset, [8, selectedIndividualsDataset])
+    if selectedDataset == selectedIndividualsDataset
+        outputDirectory = 'LearningCurve_SelectedIndividuals';
+    else
+        outputDirectory = 'LearningCurve';
+    end
     if ~isfolder(outputDirectory)
         mkdir(outputDirectory);
     end
@@ -514,7 +531,6 @@ title('Accuracy');
 grid on;
 set(gca, 'FontSize', 14, 'LineWidth', 2, 'TickDir', 'out', 'FontName', 'arial', 'Box', 'off');
 
-sgtitle(participantName);
 saveas(figureHandle, outputPath);
 close(figureHandle);
 end
