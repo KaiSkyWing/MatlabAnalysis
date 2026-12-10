@@ -19,7 +19,6 @@
 % Output (ColorPhase folder)
 %   ColorPhase_<subject>_Reference.png : phase reference (density, filtered wave, Peak/Trough)
 %   ColorPhase_<subject>_Set<k>.png    : rows = all colors / each color; columns = Phase, RT, Accuracy
-%   ColorPhase_<subject>.csv           : per-trial table (color, accuracy, RT, phase)
 % -------------------------------------------------------------------------
 close all;
 clear;
@@ -31,6 +30,7 @@ significantline   = -Inf;   % peak_z threshold (-Inf = include everyone)
 rt_max            = 2500;   % RT upper limit [ms]
 bp_halfwidth      = 0.5;    % band-pass = peakf_z +/- bp_halfwidth [Hz]
 min_rts_for_tfm   = 30;     % minimum number of RTs for RT_TFM_v2
+accuracyWindow    = 5;    % moving-average window for Accuracy [trials]
 phaseDotAlpha     = 1;    % opacity of nonsuccessive dots in Phase panels (0 = invisible, 1 = solid)
 
 % -------------------------------------------------------------------------
@@ -303,7 +303,6 @@ for dir_idx = 1:length(data_dirs)
                 'RT', 'IsSwitch', 'PhaseValid', 'PhaseDeg'});
             T = [T; Tset]; %#ok<AGROW>
         end
-        writetable(T, fullfile(outputDirectory, sprintf('ColorPhase_%s.csv', subj_file)));
 
         % ---------- 3-5. Phase reference figure ----------
         plotPhaseReference(wavenow, wave2, all_rtdiff_cor, T.PhaseDeg(T.PhaseValid), ...
@@ -311,11 +310,11 @@ for dir_idx = 1:length(data_dirs)
             fullfile(outputDirectory, sprintf('ColorPhase_%s_Reference.png', subj_file)));
 
         % ---------- 3-6. Per-set, per-color figures ----------
-        fprintf('\n=== %s : %% of trials on the Peak side (|phase| < 90 deg), first half -> second half ===\n', subj_name);
+        fprintf('\n=== %s : Peak side = %% of trials with |phase| < 90 deg (first half -> second half of each color''s trials) ===\n', subj_name);
         for setn = 1:3
             Ts = T(T.Set == setn, :);
             if isempty(Ts), continue; end
-            plotSetByColor(Ts, setn, subj_display, getColor, getColorName, rt_max, phaseDotAlpha, figVisible, ...
+            plotSetByColor(Ts, setn, subj_display, getColor, getColorName, rt_max, phaseDotAlpha, accuracyWindow, figVisible, ...
                 fullfile(outputDirectory, sprintf('ColorPhase_%s_Set%d.png', subj_file, setn)));
         end
         nIncluded = nIncluded + 1;
@@ -325,7 +324,7 @@ end
 if nIncluded == 0
     error('No subjects were included.');
 end
-fprintf('\nDone! Saved figures and CSV for %d participant(s) in %s.\n', ...
+fprintf('\nDone! Saved figures for %d participant(s) in %s.\n', ...
     nIncluded, outputDirectory);
 
 
@@ -345,8 +344,8 @@ pk_early = mean(abs(phase_deg(1:half)) < 90) * 100;
 pk_late  = mean(abs(phase_deg(half+1:end)) < 90) * 100;
 end
 
-function stylePhaseAxis(ax, n_tr)
-xlim(ax, [0, n_tr + 1]);
+function stylePhaseAxis(ax)
+xlim(ax, [0 100]);
 ylim(ax, [-180 180]);
 yticks(ax, -180:90:180);
 yticklabels(ax, {'-180 (T)', '-90', '0 (P)', '90', '180 (T)'});
@@ -401,11 +400,12 @@ saveas(fh, outPath);
 if strcmp(figVisible, 'off'), close(fh); end
 end
 
-function plotSetByColor(Ts, setn, subj_display, getColor, getColorName, rt_max, phaseDotAlpha, figVisible, outPath)
+function plotSetByColor(Ts, setn, subj_display, getColor, getColorName, rt_max, phaseDotAlpha, accuracyWindow, figVisible, outPath)
 colors = unique(Ts.Color)';
 nColors = numel(colors);
 nRows = nColors + 1;
 n_tr = max(Ts.TrialNo);
+setProgress = Ts.TrialNo / n_tr * 100;   % Trial Progress within the set [%]
 legendTransparency = 0.6;   % transparency of the RT legend background (0 = opaque, 1 = clear)
 rtLegends = gobjects(0);
 
@@ -417,86 +417,91 @@ set(fh, 'Position', [100, 50, 1200, 190 * nRows]);
 ax = subplot(nRows, 3, 1); hold on;
 for c = colors
     m = Ts.Color == c & Ts.PhaseValid;
-    scatter(Ts.TrialNo(m), Ts.PhaseDeg(m), 22, getColor(c), 'filled', ...
+    scatter(setProgress(m), Ts.PhaseDeg(m), 22, getColor(c), 'filled', ...
         'MarkerFaceAlpha', phaseDotAlpha, 'MarkerEdgeAlpha', phaseDotAlpha);
 end
-stylePhaseAxis(ax, n_tr);
+stylePhaseAxis(ax);
 ylabel('Phase [deg]');
 [e, l, n] = peakHalfFraction(Ts.PhaseDeg(Ts.PhaseValid));
-title(sprintf('All colors: Phase (Peak side %.0f%% -> %.0f%%, n=%d)', e, l, n));
+title('All colors: Phase');
+xlabel('Trial Progress, % (all colors)');
 fprintf('   Set %d | All colors : %5.1f%% -> %5.1f%% (n=%d)\n', setn, e, l, n);
 
 % RT
 ax = subplot(nRows, 3, 2); hold on;
 for c = colors
     m = Ts.Color == c & Ts.PhaseValid;
-    scatter(Ts.TrialNo(m), Ts.RT(m), 18, getColor(c), 'filled');
+    scatter(setProgress(m), Ts.RT(m), 18, getColor(c), 'filled');
 end
-xlim(ax, [0, n_tr + 1]); ylim(ax, [0 rt_max]); grid on;
+xlim(ax, [0 100]); ylim(ax, [0 rt_max]); grid on;
 ylabel('RT [ms]');
 title('All colors: RT (nonsuccessive, correct)');
+xlabel('Trial Progress, % (all colors)');
 
-% Accuracy (cumulative)
+% Accuracy (moving average)
 ax = subplot(nRows, 3, 3); hold on;
 lg = gobjects(0); lgLabel = {};
 for c = colors
     m = Ts.Color == c;
-    cumAcc = cumsum(Ts.Correct(m)) ./ (1:sum(m))' * 100;
-    lg(end+1) = plot(Ts.TrialNo(m), cumAcc, '-', 'Color', getColor(c), 'LineWidth', 1.5); %#ok<AGROW>
+    [xAcc, yAcc] = movingAccuracy(setProgress(m), Ts.Correct(m), accuracyWindow);
+    lg(end+1) = plot(xAcc, yAcc, '-', 'Color', getColor(c), 'LineWidth', 1.5); %#ok<AGROW>
     lgLabel{end+1} = sprintf('Color %g', c); %#ok<AGROW>
 end
-xlim(ax, [0, n_tr + 1]); ylim(ax, [0 105]); grid on;
+xlim(ax, [0 100]); ylim(ax, [0 105]); grid on;
 ylabel('Accuracy [%]');
-title('All colors: Accuracy');
+title(sprintf('All colors: Accuracy (window = %d trials)', accuracyWindow));
+xlabel('Trial Progress, % (all colors)');
 legend(lg, lgLabel, 'Location', 'eastoutside', 'FontSize', 7);
 
 % ---------- Rows 2-: each color ----------
+% x axis = Trial Progress within each color: k-th trial of N -> k / N * 100 %
 for ci = 1:nColors
     c = colors(ci);
     col = getColor(c);
     Tc = Ts(Ts.Color == c, :);
     row = ci + 1;
     isLast = (ci == nColors);
+    colorTrial = (1:height(Tc))' / height(Tc) * 100;   % Trial Progress within this color [%]
 
     % Phase
     ax = subplot(nRows, 3, (row - 1) * 3 + 1); hold on;
     m = Tc.PhaseValid;
-    scatter(Tc.TrialNo(m), Tc.PhaseDeg(m), 26, col, 'filled', 'MarkerEdgeColor', 'k', ...
+    scatter(colorTrial(m), Tc.PhaseDeg(m), 26, col, 'filled', 'MarkerEdgeColor', 'k', ...
         'MarkerFaceAlpha', phaseDotAlpha, 'MarkerEdgeAlpha', phaseDotAlpha);
-    stylePhaseAxis(ax, n_tr);
+    stylePhaseAxis(ax);
     ylabel('Phase [deg]');
     [e, l, n] = peakHalfFraction(Tc.PhaseDeg(m));
-    title(sprintf('Color %g: Phase (Peak side %.0f%% -> %.0f%%, n=%d)', c, e, l, n));
+    title(sprintf('Color %g: Phase', c));
     fprintf('   Set %d | Color %g (%s) : %5.1f%% -> %5.1f%% (n=%d)\n', ...
         setn, c, getColorName(c), e, l, n);
-    if isLast, xlabel('Trial number (in set)'); end
+    if isLast, xlabel('Trial Progress, % (this color)'); end
 
     % RT: filled = nonsuccessive correct (used for phase), open grey = successive correct, red x = wrong
     ax = subplot(nRows, 3, (row - 1) * 3 + 2); hold on;
     inRange = Tc.RT > 0 & Tc.RT < rt_max;
     mRep = ~Tc.IsSwitch & Tc.Correct & inRange;
     mErr = ~Tc.Correct & inRange;
-    hRep = scatter(Tc.TrialNo(mRep), Tc.RT(mRep), 14, [0.6 0.6 0.6]);
-    hErr = scatter(Tc.TrialNo(mErr), Tc.RT(mErr), 30, 'r', 'x', 'LineWidth', 1.2);
-    hNon = scatter(Tc.TrialNo(m), Tc.RT(m), 26, col, 'filled', 'MarkerEdgeColor', 'k');
-    xlim(ax, [0, n_tr + 1]); ylim(ax, [0 rt_max]); grid on;
+    hRep = scatter(colorTrial(mRep), Tc.RT(mRep), 14, [0.6 0.6 0.6]);
+    hErr = scatter(colorTrial(mErr), Tc.RT(mErr), 30, 'r', 'x', 'LineWidth', 1.2);
+    hNon = scatter(colorTrial(m), Tc.RT(m), 26, col, 'filled', 'MarkerEdgeColor', 'k');
+    xlim(ax, [0 100]); ylim(ax, [0 rt_max]); grid on;
     ylabel('RT [ms]');
     title(sprintf('Color %g: RT', c));
     rtLegends(end+1) = legend([hNon, hRep, hErr], {'Nonsuccessive', 'Successive', 'Wrong'}, ...
         'Location', 'southeast', 'FontSize', 7); %#ok<AGROW>
-    if isLast, xlabel('Trial number (in set)'); end
+    if isLast, xlabel('Trial Progress, % (this color)'); end
 
-    % Correct/wrong and cumulative accuracy
+    % Correct/wrong and moving-average accuracy
     ax = subplot(nRows, 3, (row - 1) * 3 + 3); hold on;
-    cumAcc = cumsum(Tc.Correct) ./ (1:height(Tc))' * 100;
-    plot(Tc.TrialNo, cumAcc, '-', 'Color', col, 'LineWidth', 2);
-    scatter(Tc.TrialNo(Tc.Correct), 100 * ones(sum(Tc.Correct), 1), 18, col, 'filled');
-    scatter(Tc.TrialNo(~Tc.Correct), zeros(sum(~Tc.Correct), 1), 30, 'r', 'x', 'LineWidth', 1.2);
-    xlim(ax, [0, n_tr + 1]); ylim(ax, [-5 105]); grid on;
+    [xAcc, yAcc] = movingAccuracy(colorTrial, Tc.Correct, accuracyWindow);
+    plot(xAcc, yAcc, '-', 'Color', col, 'LineWidth', 2);
+    scatter(colorTrial(Tc.Correct), 100 * ones(sum(Tc.Correct), 1), 18, col, 'filled');
+    scatter(colorTrial(~Tc.Correct), zeros(sum(~Tc.Correct), 1), 30, 'r', 'x', 'LineWidth', 1.2);
+    xlim(ax, [0 100]); ylim(ax, [-5 105]); grid on;
     ylabel('Accuracy [%]');
-    title(sprintf('Color %g: Accuracy (%.0f%%, n=%d)', ...
-        c, mean(Tc.Correct) * 100, height(Tc)));
-    if isLast, xlabel('Trial number (in set)'); end
+    title(sprintf('Color %g: Accuracy (%.0f%%, n=%d, window = %d)', ...
+        c, mean(Tc.Correct) * 100, height(Tc), accuracyWindow));
+    if isLast, xlabel('Trial Progress, % (this color)'); end
 end
 
 sgtitle(sprintf('%s | Pair 5 | Set %d   (P = Peak 0 deg, T = Trough +/-180 deg)', subj_display, setn));
@@ -518,4 +523,21 @@ try
     lgd.BoxFace.ColorData = uint8([255; 255; 255; round(255 * (1 - transparency))]);
 catch
 end
+end
+
+function [xAcc, yAcc] = movingAccuracy(trialNo, correct, win)
+% Moving-average accuracy over `win` consecutive trials of one color.
+% Only full windows are used (no shrinking at the ends), so the first and
+% last floor(win/2) trials have no value. Each value is plotted at the mean
+% x position (Trial Progress) of the trials in its window.
+trialNo = trialNo(:);
+correct = double(correct(:));
+n = numel(correct);
+win = max(1, round(win));
+if n < win
+    xAcc = NaN; yAcc = NaN;
+    return;
+end
+yAcc = movmean(correct, win, 'Endpoints', 'discard') * 100;
+xAcc = movmean(trialNo, win, 'Endpoints', 'discard');
 end

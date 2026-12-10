@@ -32,42 +32,91 @@ else
     baseDir = fileparts(mf);
     end
 
-    % Prompt the user to select which subdirectory inside "MyDatas" to use.
+    % ----------------------------------------------------------------
+    % Choose analysis mode: "Individual" (one participant folder) or
+    % "Group" (a folder that contains several participant folders).
+    % ----------------------------------------------------------------
+    modeChoice = questdlg('Select analysis mode', 'Analysis mode', ...
+        'Individual', 'Group', 'Individual');
+    if isempty(modeChoice)
+        error('No analysis mode selected. Aborting.');
+    end
+    isGroup = strcmp(modeChoice, 'Group');
+
     defaultMyDatas = fullfile(baseDir, 'Datas4');
-    if exist(defaultMyDatas, 'dir')
+    if ~exist(defaultMyDatas, 'dir')
+        error('MyDatas folder not found under %s', baseDir);
+    end
+
+    if isGroup
+        % Select the group folder; every subfolder holding *_pairN_setM.csv
+        % files is treated as one participant.
+        groupDir = uigetdir(defaultMyDatas, 'Select group folder containing participant folders');
+        if isequal(groupDir, 0)
+            error('No directory selected. Aborting.');
+        end
+        subEntries = dir(groupDir);
+        subEntries = subEntries([subEntries.isdir] & ~startsWith({subEntries.name}, '.'));
+        participantDirs = {};
+        for k = 1:numel(subEntries)
+            cand = fullfile(groupDir, subEntries(k).name);
+            if ~isempty(dir(fullfile(cand, '*_pair*_set*.csv')))
+                participantDirs{end + 1} = cand; %#ok<AGROW>
+            end
+        end
+        if isempty(participantDirs)
+            error('No participant folders with "_pairN_setM.csv" files found in %s', groupDir);
+        end
+        fprintf('Group mode: %d participant folder(s) found in %s\n', numel(participantDirs), groupDir);
+    else
+        % Prompt the user to select a single participant folder.
         selectedDir = uigetdir(defaultMyDatas, 'Select participant folder containing CSV files');
         if selectedDir == 0
             error('No directory selected. Aborting.');
         end
-        dataDir = selectedDir;
-    else
-        error('MyDatas folder not found under %s', baseDir);
+        participantDirs = {selectedDir};
     end
 
-    % Discover available CSV files and extract pair/set numbers
-    fileList = dir(fullfile(dataDir, '*.csv'));
-    pairNums = nan(length(fileList),1);
-    setNums = nan(length(fileList),1);
-    for k = 1:length(fileList)
-        nm = fileList(k).name;
-        t = regexp(nm, '_pair(\d+)_set(\d+)\.csv$', 'tokens', 'once');
-        if ~isempty(t)
-            pairNums(k) = str2double(t{1});
-            setNums(k) = str2double(t{2});
+    % Discover available CSV files and extract pair numbers for each participant
+    participantPairs = cell(size(participantDirs));
+    for pIdx = 1:numel(participantDirs)
+        fileList = dir(fullfile(participantDirs{pIdx}, '*.csv'));
+        pairNums = nan(length(fileList),1);
+        for k = 1:length(fileList)
+            t = regexp(fileList(k).name, '_pair(\d+)_set(\d+)\.csv$', 'tokens', 'once');
+            if ~isempty(t)
+                pairNums(k) = str2double(t{1});
+            end
         end
+        participantPairs{pIdx} = unique(pairNums(~isnan(pairNums)))';
     end
-    availablePairs = unique(pairNums(~isnan(pairNums)))';
+    availablePairs = unique([participantPairs{:}]);
     if isempty(availablePairs)
-        error('No matching CSV files with pattern "_pairN_setM.csv" found in %s', dataDir);
+        error('No matching CSV files with pattern "_pairN_setM.csv" found in %s', participantDirs{1});
     end
 
     % Let user pick which pair(s) (WM loads) to process
     pairOptions = arrayfun(@(p) sprintf('pair%d', p), availablePairs, 'UniformOutput', false);
-    [sel, ok] = listdlg('PromptString', 'Select WM load(s) (pairs) to process', 'SelectionMode', 'multiple', 'ListString', pairOptions, 'ListSize', [240 200]);
+    if isGroup
+        pairPrompt = 'Select WM load(s) (pairs) to process for all participants';
+    else
+        pairPrompt = 'Select WM load(s) (pairs) to process';
+    end
+    [sel, ok] = listdlg('PromptString', pairPrompt, 'SelectionMode', 'multiple', 'ListString', pairOptions, 'ListSize', [240 200]);
     if ok == 0
         error('No pairs selected. Aborting.');
     end
     chosenPairs = availablePairs(sel);
+
+    % In Group mode, choose the output folder up front so figures can be
+    % saved (and closed) after each participant instead of piling up.
+    if isGroup
+        outputDir = uigetdir(groupDir, 'Select directory to save generated graphs');
+        if isequal(outputDir, 0)
+            error('No output directory selected. Aborting.');
+        end
+        failedRuns = {};
+    end
 
 % Keep figure handles so all generated figures can be saved after plotting.
 freqFigures = {};
@@ -75,8 +124,26 @@ distFigures = {};
 freqFileNames = {};
 distFileNames = {};
 
+% ####################################################################
+% ################ PARTICIPANT LOOP (1 in Individual mode) ###########
+% ####################################################################
+for pIdx = 1:numel(participantDirs)
+dataDir = participantDirs{pIdx};
+pairsToRun = intersect(chosenPairs, participantPairs{pIdx});
+if isGroup
+    [~, currentParticipant] = fileparts(dataDir);
+    fprintf('\n===== Participant %d/%d: %s =====\n', pIdx, numel(participantDirs), currentParticipant);
+    if isempty(pairsToRun)
+        warning('No selected pairs available for %s. Skipping.', currentParticipant);
+        continue;
+    end
+end
+
 % Loop over each selected WM load (pair) and run the full analysis, producing separate figures
-for chosen = chosenPairs
+for chosen = pairsToRun
+nFreqBefore = numel(freqFigures);
+nDistBefore = numel(distFigures);
+try
     wmload = chosen;
     max_sets = allsets(wmload);
     max_trials_per_set = trialseach(wmload);
@@ -411,9 +478,24 @@ xlabel('RT [ms]');
 
 % --- Adjust Y-axis to show density scale and suppress arbitrary strip labels ---
 % Find a suitable maximum positive tick mark for density display
-density_tick_max = ceil(max_overall_density * 100) / 100;
-y_ticks_pos = linspace(0, density_tick_max, 3); 
-y_labels_pos = arrayfun(@(x) sprintf('%.2f', x), y_ticks_pos, 'UniformOutput', false);
+% Pick a "nice" step (1/2/2.5/5 x 10^n) so that at least 2 ticks above 0
+% always fall inside the visible y-range, however small the density is.
+y_top = max_overall_density * 1.1;   % same as the upper ylim above
+if ~(isfinite(y_top) && y_top > 0)
+    y_top = 1;
+end
+raw_step = y_top / 2;
+mag = 10^floor(log10(raw_step));
+nice_steps = [1 2 2.5 5 10] * mag;
+nice_steps = nice_steps(floor(y_top ./ nice_steps + 1e-9) >= 2);
+tick_step = max(nice_steps);
+y_ticks_pos = 0:tick_step:(y_top + tick_step*1e-9);
+% Enough decimals to show the step exactly (e.g. 0.0025 -> 4 decimals)
+n_dec = max(0, -floor(log10(tick_step) + 1e-9));
+if abs(round(tick_step*10^n_dec) - tick_step*10^n_dec) > 1e-6
+    n_dec = n_dec + 1;
+end
+y_labels_pos = arrayfun(@(x) sprintf(['%.' num2str(n_dec) 'f'], x), y_ticks_pos, 'UniformOutput', false);
 
 % Combine zero and positive ticks for the final display
 set(ax, 'YTick', y_ticks_pos, 'YTickLabel', y_labels_pos); 
@@ -572,17 +654,60 @@ hold on;
     ylabel('Z-Amp. [a.u.]');
     set(gca,'FontSize',fsize);
 
+catch ME
+    if ~isGroup
+        rethrow(ME);
+    end
+    % Group mode: report the failure, discard this pair's partial figures, keep going
+    warning('Analysis failed for %s, pair %d: %s', currentParticipant, chosen, ME.message);
+    failedRuns{end + 1} = sprintf('%s (pair %d): %s', currentParticipant, chosen, ME.message); %#ok<AGROW>
+    for k = nFreqBefore + 1:numel(freqFigures)
+        if isgraphics(freqFigures{k}), close(freqFigures{k}); end
+    end
+    for k = nDistBefore + 1:numel(distFigures)
+        if isgraphics(distFigures{k}), close(distFigures{k}); end
+    end
+    freqFigures = freqFigures(1:nFreqBefore);
+    freqFileNames = freqFileNames(1:nFreqBefore);
+    distFigures = distFigures(1:nDistBefore);
+    distFileNames = distFileNames(1:nDistBefore);
 end
+end % pair loop
 
-% Select the output folder once all figures have been generated, then save them.
-outputDir = uigetdir(baseDir, 'Select directory to save generated graphs');
-if isequal(outputDir, 0)
-    error('No output directory selected. Graphs were not saved.');
+% Group mode: save this participant's figures, then close them
+if isGroup
+    for k = 1:numel(freqFigures)
+        saveas(freqFigures{k}, fullfile(outputDir, [freqFileNames{k} '.png']));
+        close(freqFigures{k});
+    end
+    for k = 1:numel(distFigures)
+        saveas(distFigures{k}, fullfile(outputDir, [distFileNames{k} '.png']));
+        close(distFigures{k});
+    end
+    freqFigures = {};
+    distFigures = {};
+    freqFileNames = {};
+    distFileNames = {};
 end
+end % participant loop
 
-for k = 1:numel(freqFigures)
-    saveas(freqFigures{k}, fullfile(outputDir, [freqFileNames{k} '.png']));
-end
-for k = 1:numel(distFigures)
-    saveas(distFigures{k}, fullfile(outputDir, [distFileNames{k} '.png']));
+if isGroup
+    fprintf('\n===== Group analysis finished: %d participant(s), graphs saved to %s =====\n', numel(participantDirs), outputDir);
+    if ~isempty(failedRuns)
+        fprintf('The following runs failed and were skipped:\n');
+        fprintf('  - %s\n', failedRuns{:});
+    end
+else
+    % Select the output folder once all figures have been generated, then save them.
+    outputDir = uigetdir(baseDir, 'Select directory to save generated graphs');
+    if isequal(outputDir, 0)
+        error('No output directory selected. Graphs were not saved.');
+    end
+
+    for k = 1:numel(freqFigures)
+        saveas(freqFigures{k}, fullfile(outputDir, [freqFileNames{k} '.png']));
+    end
+    for k = 1:numel(distFigures)
+        saveas(distFigures{k}, fullfile(outputDir, [distFileNames{k} '.png']));
+    end
 end
