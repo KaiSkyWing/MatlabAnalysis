@@ -1,7 +1,11 @@
 % E07 - Behavioral learning curve analysis (RT and V-value)
 wmload = 5;
+minRowsColorCheck = 150;  % CSV の行数がこれ以上のときだけ「全色が出たか」をチェック（未満なら全色既出とみなし1試行目から解析）
+significantline = -Inf;
 %significantline = 1.96;
-significantline = -10;
+%significantline = -Inf;
+
+close all;
 
 % -------------------------------------------------------------------------
 % 1. Setup & Paths
@@ -22,41 +26,65 @@ plotyn     = 0;
 v_array_complete  = [];
 RT_array_complete = [];
 accuracy_array_complete = [];
+% Fig 3f: phases of early / late 10 non-successive correct trials per set
+nEarlyLate = 10;            % 10 trials x 3 sets = 30 trials per participant
+early_phases_all = [];      % aggregated across participants (rad)
+late_phases_all  = [];
+% Fig 3d/e: per-participant mean RT and V-value of early / late 30 trials
+early_RT_sbj_all = [];
+late_RT_sbj_all  = [];
+early_V_sbj_all  = [];
+late_V_sbj_all   = [];
+allowOverlapEL   = false;   % true: use sets with >= 10 trials even if early/late 10 overlap (-> always 30 per participant)
+showStatsDEF     = false;   % true: show statistics (p-values, stars) for Fig 3d/e/f
 
 datasetOptions = {
     {'Datas1', 'Datas2', 'Datas3', 'Datas4', 'Datas5'}, ...
     {'DatasOld'}, ...
     {'DatasYoung'}, ...
-    {'DatasYoungPrev'}, ...
+    {'ValidOld'}, ...
     {'DatasYoungAfter'}, ...
     {'Datas1', 'Datas2', 'Datas3', 'Datas4', 'Datas5'}, ...
     {'Datas1', 'Datas2', 'Datas3', 'Datas4', 'Datas5'}, ...
     {'Datas1', 'Datas2', 'Datas3', 'Datas4', 'Datas5'}, ...
-    {'SelectedIndividuals'}
+    {'SelectedIndividuals'}, ...
+    {'Datas1', 'Datas2', 'Datas3', 'Datas4', 'Datas5'}, ...
+    {'Datas1', 'Datas2', 'Datas3', 'Datas4', 'Datas5'}
 };
 datasetLabels = {
     'Datas1, Datas2, Datas3, Datas4, Datas5', ...
     'DatasOld', ...
     'DatasYoung', ...
-    'DatasYoungPrev', ...
+    'ValidOld', ...
     'DatasYoungAfter', ...
     'Individual', ...
     'LaterIndividual', ...
     'Individual All', ...
-    'SelectedIndividuals'
+    'SelectedIndividuals', ...
+    'AllOld', ...
+    'AllYoung'
 };
+oldAgeThreshold = 65;   % AllOld: age >= 65, AllYoung: age < 65 (age = leading number of folder name)
 [selectedDataset, ok] = listdlg( ...
     'PromptString', 'Select dataset to analyze', ...
     'SelectionMode', 'single', ...
     'ListString', datasetLabels, ...
-    'ListSize', [300 160]);
+    'ListSize', [300 200]);
 if ok == 0
     error('No dataset selected. Aborting.');
 end
 data_dirs = datasetOptions{selectedDataset};
 selectedParticipant = '';
 reactionTimeColumn = 2;
-selectedIndividualsDataset = numel(datasetOptions);
+selectedIndividualsDataset = find(strcmp(datasetLabels, 'SelectedIndividuals'));
+allOldDataset   = find(strcmp(datasetLabels, 'AllOld'));
+allYoungDataset = find(strcmp(datasetLabels, 'AllYoung'));
+ageFilter = '';   % '', 'old', or 'young'
+if selectedDataset == allOldDataset
+    ageFilter = 'old';
+elseif selectedDataset == allYoungDataset
+    ageFilter = 'young';
+end
 if selectedDataset == 7
     data_dirs = {'Datas1', 'Datas2', 'Datas3', 'Datas4', 'Datas5'};
     reactionTimeColumn = 5;
@@ -143,6 +171,19 @@ for dir_idx = 1:length(data_dirs)
         if ~isempty(selectedParticipant) && ~strcmp(subj_name, selectedParticipant)
             continue;
         end
+        if ~isempty(ageFilter)
+            ageToken = regexp(subj_name, '^(\d+)', 'tokens', 'once');
+            if isempty(ageToken)
+                fprintf('[Skip] %s: age not found in folder name\n', subj_name);
+                continue;
+            end
+            subj_age = str2double(ageToken{1});
+            if strcmp(ageFilter, 'old') && subj_age < oldAgeThreshold
+                continue;
+            elseif strcmp(ageFilter, 'young') && subj_age >= oldAgeThreshold
+                continue;
+            end
+        end
         subj_path = fullfile(current_data_dir, subj_name);
         
         % Store valid RT vectors for each set
@@ -183,27 +224,32 @@ for dir_idx = 1:length(data_dirs)
             n_raw = size(raw, 1);
             if n_raw < 10, continue; end
             
-            % Warm-up complete check
-            all_colors = raw(:, 3);
-            unique_identifiers = unique(all_colors(~isnan(all_colors)));
-            if length(unique_identifiers) > wmload
-                unique_identifiers = unique_identifiers(1:wmload);
-            end
-            
-            appeared_map = containers.Map('KeyType', 'double', 'ValueType', 'logical');
-            for uid = unique_identifiers'
-                appeared_map(uid) = false;
-            end
-            
-            completeidx = 0;
-            for i = 1:n_raw
-                if isKey(appeared_map, raw(i, 3))
-                    appeared_map(raw(i, 3)) = true;
+            if n_raw >= minRowsColorCheck
+                % Warm-up complete check
+                all_colors = raw(:, 3);
+                unique_identifiers = unique(all_colors(~isnan(all_colors)));
+                if length(unique_identifiers) > wmload
+                    unique_identifiers = unique_identifiers(1:wmload);
                 end
-                if all(cell2mat(appeared_map.values))
-                    completeidx = i;
-                    break;
+            
+                appeared_map = containers.Map('KeyType', 'double', 'ValueType', 'logical');
+                for uid = unique_identifiers'
+                    appeared_map(uid) = false;
                 end
+            
+                completeidx = 0;
+                for i = 1:n_raw
+                    if isKey(appeared_map, raw(i, 3))
+                        appeared_map(raw(i, 3)) = true;
+                    end
+                    if all(cell2mat(appeared_map.values))
+                        completeidx = i;
+                        break;
+                    end
+                end
+            else
+                % n_raw < minRowsColorCheck: 全色が既に出た前提で1試行目から解析
+                completeidx = 1;
             end
             
             if completeidx == 0, continue; end
@@ -271,6 +317,35 @@ for dir_idx = 1:length(data_dirs)
             wave2 = filtfilt(b, a, wavenow);
         end
         angl = angle(hilbert(wave2));
+
+        % Fig 3f: phase of each reaction in the first / last 10 non-successive
+        % correct trials of every set (phase 0 = peak of behavioral rhythm)
+        early_phases_sbj = [];
+        late_phases_sbj  = [];
+        early_rts_sbj    = [];
+        late_rts_sbj     = [];
+        for setn = 1:3
+            rts_set = valid_rts_per_set{setn};
+            if allowOverlapEL
+                minTrialsEL = nEarlyLate;       % first/last 10 may share trials
+            else
+                minTrialsEL = 2*nEarlyLate;     % need distinct first/last 10
+            end
+            if numel(rts_set) < minTrialsEL
+                fprintf('  [Fig3def skip] %s set%d: only %d valid non-successive correct trials (< %d)\n', ...
+                    subj_name, setn, numel(rts_set), minTrialsEL);
+                continue;
+            elseif numel(rts_set) < 2*nEarlyLate
+                fprintf('  [Fig3def overlap] %s set%d: %d trials -> early/late share %d trials\n', ...
+                    subj_name, setn, numel(rts_set), 2*nEarlyLate - numel(rts_set));
+            end
+            idx_early = min(max(floor(rts_set(1:nEarlyLate)), 1), length(angl));
+            idx_late  = min(max(floor(rts_set(end-nEarlyLate+1:end)), 1), length(angl));
+            early_phases_sbj = [early_phases_sbj; reshape(angl(idx_early), [], 1)];
+            late_phases_sbj  = [late_phases_sbj;  reshape(angl(idx_late),  [], 1)];
+            early_rts_sbj = [early_rts_sbj; reshape(rts_set(1:nEarlyLate), [], 1)];
+            late_rts_sbj  = [late_rts_sbj;  reshape(rts_set(end-nEarlyLate+1:end), [], 1)];
+        end
         
         % Sliding window analysis across sets
         v_array_sbj  = zeros(100, 1);
@@ -334,6 +409,16 @@ for dir_idx = 1:length(data_dirs)
             v_array_complete  = [v_array_complete,  v_array_sbj];
             accuracy_array_complete = [accuracy_array_complete, accuracy_array_sbj];
             includedParticipantNames{end+1} = subj_name;
+            early_phases_all = [early_phases_all; early_phases_sbj(:)];
+            late_phases_all  = [late_phases_all;  late_phases_sbj(:)];
+            if ~isempty(early_phases_sbj)
+                [~, vE] = circ_vtest(early_phases_sbj, 0);
+                [~, vL] = circ_vtest(late_phases_sbj,  0);
+                early_RT_sbj_all = [early_RT_sbj_all; mean(early_rts_sbj)];
+                late_RT_sbj_all  = [late_RT_sbj_all;  mean(late_rts_sbj)];
+                early_V_sbj_all  = [early_V_sbj_all;  vE];
+                late_V_sbj_all   = [late_V_sbj_all;   vL];
+            end
             fprintf('  --> Included %s (%d sets)\n', subj_name, valid_sets_count);
         end
     end
@@ -347,6 +432,116 @@ if isempty(RT_array_complete)
 end
 
 fprintf('\nDone! Generating figures for %d significant subjects.\n', size(RT_array_complete, 2));
+
+% -------------------------------------------------------------------------
+% Fig 3f: Circular histogram of aggregated phases (early vs late 30 trials)
+% -------------------------------------------------------------------------
+if ~isempty(early_phases_all) && ~isempty(late_phases_all)
+    fprintf('Fig3f Early: n = %d\n', numel(early_phases_all));
+    fprintf('Fig3f Late : n = %d\n', numel(late_phases_all));
+    if showStatsDEF
+        [p_early, v_early] = circ_vtest(early_phases_all, 0);
+        [p_late,  v_late ] = circ_vtest(late_phases_all,  0);
+        fprintf('Fig3f Early: V = %.2f, p = %.4g\n', v_early, p_early);
+        fprintf('Fig3f Late : V = %.2f, p = %.4g\n', v_late,  p_late);
+        phaseP = [p_early, p_late];
+    end
+
+    phaseSets   = {early_phases_all, late_phases_all};
+    phaseTitles = {'Early', 'Late'};
+    phaseColors = {[16/255, 9/255, 100/255], [106/255, 0/255, 95/255]};
+    nBins       = 12;   % 30 deg bins
+    binEdges    = linspace(-pi, pi, nBins + 1);
+    maxCount    = max([histcounts(early_phases_all, binEdges), ...
+                       histcounts(late_phases_all,  binEdges)]);
+
+    figure('Name', 'Fig 3f - Phase of reactions (Early vs Late 30 trials)');
+    set(gcf, 'Position', [250, 150, 700, 350], 'Color', 'w');
+    for k = 1:2
+        pax = subplot(1, 2, k, polaraxes);
+        polarhistogram(pax, phaseSets{k}, binEdges, ...
+            'FaceColor', phaseColors{k}, 'FaceAlpha', 0.7, 'EdgeColor', 'k');
+        pax.RLim = [0, ceil(maxCount / 10) * 10];
+        pax.ThetaTick = [0 90 180 270];
+        pax.FontName = 'arial';
+        pax.FontSize = 12;
+        if showStatsDEF
+            starStr = starsFromP(phaseP(k));
+        else
+            starStr = '';
+        end
+        title(pax, sprintf('%s (n = %d)  %s', phaseTitles{k}, numel(phaseSets{k}), starStr), ...
+            'Color', phaseColors{k}, 'FontWeight', 'normal');
+    end
+
+    % ---------------------------------------------------------------------
+    % Fig 3d/e: per-participant mean RT and V-value (early vs late 30 trials)
+    % ---------------------------------------------------------------------
+    nSbjDE = numel(early_RT_sbj_all);
+    fprintf('\nFig3d RT : Early %.1f +/- %.1f ms, Late %.1f +/- %.1f ms (N = %d)\n', ...
+        mean(early_RT_sbj_all), std(early_RT_sbj_all), mean(late_RT_sbj_all), std(late_RT_sbj_all), nSbjDE);
+    fprintf('Fig3e V  : Early %.2f +/- %.2f, Late %.2f +/- %.2f\n', ...
+        mean(early_V_sbj_all), std(early_V_sbj_all), mean(late_V_sbj_all), std(late_V_sbj_all));
+    if showStatsDEF
+        % d: paired comparison of RT
+        p_RT = signrank(early_RT_sbj_all, late_RT_sbj_all);
+        % e: paired comparison of V, and each V vs 0 (one-tailed, V > 0)
+        p_V      = signrank(early_V_sbj_all, late_V_sbj_all);
+        p_V0_E   = signrank(early_V_sbj_all, 0, 'tail', 'right');
+        p_V0_L   = signrank(late_V_sbj_all,  0, 'tail', 'right');
+        fprintf('Fig3d RT : Early vs Late signrank p = %.4g\n', p_RT);
+        fprintf('Fig3e V  : Early vs Late signrank p = %.4g\n', p_V);
+        fprintf('Fig3e V>0: Early p = %.4g, Late p = %.4g (one-tailed signrank)\n', p_V0_E, p_V0_L);
+        dePairP = [p_RT, p_V];
+    end
+
+    figure('Name', 'Fig 3d,e - Early vs Late 30 trials (per participant)');
+    set(gcf, 'Position', [300, 200, 500, 400], 'Color', 'w');
+    deData   = {[early_RT_sbj_all, late_RT_sbj_all], [early_V_sbj_all, late_V_sbj_all]};
+    deYLabel = {'RT [ms]', 'V-value'};
+    for k = 1:2
+        subplot(1, 2, k);
+        dat = deData{k};
+        hold on;
+        for c = 1:2
+            bar(c, mean(dat(:, c)), 0.6, 'FaceColor', phaseColors{c}, ...
+                'EdgeColor', 'none', 'FaceAlpha', 0.85);
+        end
+        % individual participants (connected)
+        jit = (rand(nSbjDE, 1) - 0.5) * 0.15;
+        plot([1 + jit, 2 + jit]', dat', '-', 'Color', [0.6 0.6 0.6 0.6], 'LineWidth', 0.8);
+        for c = 1:2
+            scatter(c + jit, dat(:, c), 25, phaseColors{c}, 'filled', ...
+                'MarkerEdgeColor', 'w');
+        end
+        yl = ylim;
+        yTop = max(dat(:)) + 0.08 * range(yl);
+        if showStatsDEF
+            plot([1 2], [yTop yTop], 'Color', [0.5 0.5 0.5], 'LineWidth', 1.2);
+            text(1.5, yTop, starsFromP(dePairP(k)), 'HorizontalAlignment', 'center', ...
+                'VerticalAlignment', 'bottom', 'Color', [0.5 0.5 0.5], 'FontSize', 12);
+            if k == 2
+                % V > 0 tests for each column
+                text(1, yTop - 0.06 * range(yl), starsFromP(p_V0_E), 'HorizontalAlignment', 'center', ...
+                    'Color', phaseColors{1}, 'FontSize', 11);
+                text(2, yTop - 0.06 * range(yl), starsFromP(p_V0_L), 'HorizontalAlignment', 'center', ...
+                    'Color', phaseColors{2}, 'FontSize', 11);
+            end
+        end
+        if k == 2
+            yline(0, 'k-', 'LineWidth', 1);
+        end
+        ylim([min(0, min(dat(:)) - 0.05 * range(yl)), yTop + 0.12 * range(yl)]);
+        xlim([0.4 2.6]);
+        set(gca, 'XTick', [1 2], 'XTickLabel', {'Early', 'Late'}, 'XTickLabelRotation', 45, ...
+            'FontSize', 14, 'LineWidth', 2, 'TickDir', 'out', 'FontName', 'arial', 'Box', 'off');
+        ylabel(deYLabel{k});
+        hold off;
+    end
+    sgtitle(sprintf('N = %d', nSbjDE), 'FontSize', 12);
+else
+    warning('Fig 3f: no early/late phases collected (sets with < %d valid trials are skipped).', 2*nEarlyLate);
+end
 
 if ismember(selectedDataset, [8, selectedIndividualsDataset])
     if selectedDataset == selectedIndividualsDataset
@@ -494,7 +689,36 @@ grid on;
 hold off;
 set(gca, 'FontSize', 14, 'LineWidth', 2, 'TickDir', 'out', 'FontName', 'arial', 'Box', 'off');
 
-saveas(gcf, fullfile('LearningCurve', 'LearningCurve.png'));
+if ~isfolder('LearningCurve')
+    mkdir('LearningCurve');
+end
+% Ages of included participants (leading number of folder name)
+includedAges = nan(1, numel(includedParticipantNames));
+for ageIdx = 1:numel(includedParticipantNames)
+    ageToken = regexp(includedParticipantNames{ageIdx}, '^(\d+)', 'tokens', 'once');
+    if ~isempty(ageToken)
+        includedAges(ageIdx) = str2double(ageToken{1});
+    end
+end
+ageMean = mean(includedAges, 'omitnan');
+ageSD   = std(includedAges, 'omitnan');
+groupLabel = regexprep(datasetLabels{selectedDataset}, '[^A-Za-z0-9_-]+', '');
+groupFileName = sprintf('%s_LearningCurve(N=%d_AgeMean=%.1f_AgeSD=%.1f).png', ...
+    groupLabel, size(RT_array_complete, 2), ageMean, ageSD);
+saveas(gcf, fullfile('LearningCurve', groupFileName));
+fprintf('Saved %s\n', fullfile('LearningCurve', groupFileName));
+
+function s = starsFromP(p)
+if p < 0.001
+    s = '***';
+elseif p < 0.01
+    s = '**';
+elseif p < 0.05
+    s = '*';
+else
+    s = 'n.s.';
+end
+end
 
 function saveParticipantLearningCurve(outputPath, participantName, rtCurve, vCurve, accuracyCurve)
 figureHandle = figure('Name', ['Learning Curve - ' participantName], 'Visible', 'off');

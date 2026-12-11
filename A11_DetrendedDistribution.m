@@ -37,6 +37,7 @@ lwin = 50;            % カーネル密度の窓幅 [ms]
 timewidth = 1:2500;   % RT 軸 [ms]
 plotyn = 0;
 rtCutoff = 2500;      % これ未満の RT のみ使用 [ms]
+minRowsColorCheck = 150;  % CSV の行数がこれ以上のときだけ「全色が出たか」をチェック（未満なら全色既出とみなし1試行目から解析）
 
 % ---- 描画オプション ----
 doDrawSine = true;   % true: 右パネルに peakf_z での正弦波フィット (Sine fit) を描く / false: 描かない
@@ -192,28 +193,33 @@ try
             cues(:, 2) = cues(:, 2) * 1000;
         end
 
-        % 全ての色が一度出現するまでの試行を除外（A1 と同じ）
-        all_color_indices = cues(:, 3);
-        unique_identifiers = unique(all_color_indices(~isnan(all_color_indices)));
-        if length(unique_identifiers) > wmload
-            unique_identifiers = unique_identifiers(1:wmload);
-        elseif length(unique_identifiers) < wmload
-            warning('Set %d contains fewer than %d unique color identifiers.', setn, wmload);
-        end
-        appeared_map = containers.Map('KeyType', 'double', 'ValueType', 'logical');
-        for id = unique_identifiers'
-            appeared_map(id) = false;
-        end
-        completeidx = 0;
-        for i = 1:length(cues)
-            current_color_index = cues(i, 3);
-            if isKey(appeared_map, current_color_index)
-                appeared_map(current_color_index) = true;
+        if size(cues,1) >= minRowsColorCheck
+            % 全ての色が一度出現するまでの試行を除外（A1 と同じ）
+            all_color_indices = cues(:, 3);
+            unique_identifiers = unique(all_color_indices(~isnan(all_color_indices)));
+            if length(unique_identifiers) > wmload
+                unique_identifiers = unique_identifiers(1:wmload);
+            elseif length(unique_identifiers) < wmload
+                warning('Set %d contains fewer than %d unique color identifiers.', setn, wmload);
             end
-            if all(cell2mat(appeared_map.values))
-                completeidx = i;
-                break;
+            appeared_map = containers.Map('KeyType', 'double', 'ValueType', 'logical');
+            for id = unique_identifiers'
+                appeared_map(id) = false;
             end
+            completeidx = 0;
+            for i = 1:length(cues)
+                current_color_index = cues(i, 3);
+                if isKey(appeared_map, current_color_index)
+                    appeared_map(current_color_index) = true;
+                end
+                if all(cell2mat(appeared_map.values))
+                    completeidx = i;
+                    break;
+                end
+            end
+        else
+            % 行数 < minRowsColorCheck: 全色が既に出た前提で1試行目から解析
+            completeidx = 1;
         end
         if completeidx == 0
             warning('Complete index not found in set %d. Skipping set.', setn);

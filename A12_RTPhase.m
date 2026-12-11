@@ -353,6 +353,7 @@ end
 % ####################################################################
 function [cues_same, cues_diff, cues_all] = loadCues(dataDir, wmload, max_sets)
 % A1_FreqAnalysis と同じ読み込み・前処理
+minRowsColorCheck = 150;  % CSV の行数がこれ以上のときだけ「全色が出たか」をチェック（未満なら全色既出とみなし1試行目から解析）
 cues_all = []; cues_same = []; cues_diff = [];
 for setn = 1:max_sets
     fl = dir(fullfile(dataDir, ['*_pair' num2str(wmload) '_set' num2str(setn) '.csv']));
@@ -369,18 +370,23 @@ for setn = 1:max_sets
     if ~isempty(valid_rt) && max(valid_rt) < 5
         cues(:, 2) = cues(:, 2) * 1000;
     end
-    ids = unique(cues(~isnan(cues(:,3)), 3));
-    if length(ids) > wmload
-        ids = ids(1:wmload);
-    end
-    appeared = false(size(ids));
-    completeidx = 0;
-    for i = 1:size(cues, 1)
-        appeared(ids == cues(i,3)) = true;
-        if all(appeared)
-            completeidx = i;
-            break;
+    if size(cues,1) >= minRowsColorCheck
+        ids = unique(cues(~isnan(cues(:,3)), 3));
+        if length(ids) > wmload
+            ids = ids(1:wmload);
         end
+        appeared = false(size(ids));
+        completeidx = 0;
+        for i = 1:size(cues, 1)
+            appeared(ids == cues(i,3)) = true;
+            if all(appeared)
+                completeidx = i;
+                break;
+            end
+        end
+    else
+        % 行数 < minRowsColorCheck: 全色が既に出た前提で1試行目から解析
+        completeidx = 1;
     end
     if completeidx == 0
         warning('Complete index not found in set %d. Skipping set.', setn);

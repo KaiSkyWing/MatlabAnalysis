@@ -30,6 +30,7 @@
 % Output (ColorPhase_terWal folder)
 %   ColorPhase_<subject>_Reference.png : reference trace, filtered wave, phase histograms
 %   ColorPhase_<subject>_Set<k>.png    : rows = all colors / each color; columns = Phase, RT, Accuracy
+%   ColorPhase_<subject>_Set<k>_RTLegend.png : legend of the per-color RT panels (shown in its own window)
 %   ColorPhase_<subject>_terWal_Set<k>.png : ter Wal et al. (2021) Fig. 4 style, one figure per set,
 %                                        all colors + each color of that set: deviation of the phase histogram from
 %                                        uniform, correct (green, LOO) vs incorrect (purple),
@@ -907,8 +908,6 @@ nColors = numel(colors);
 nRows = nColors + 1;
 n_tr = max(Ts.TrialNo);
 setProgress = Ts.TrialNo / n_tr * 100;   % Trial Progress within the set [%]
-legendTransparency = 0.6;   % transparency of the RT legend background (0 = opaque, 1 = clear)
-rtLegends = gobjects(0);
 
 fh = figure('Name', sprintf('%s - Set %d', subj_display, setn), 'Visible', figVisible);
 set(fh, 'Position', [100, 50, 1200, 190 * nRows]);
@@ -992,14 +991,12 @@ for ci = 1:nColors
     inRange = Tc.RT > 0 & Tc.RT < rt_max;
     mRep = ~Tc.IsSwitch & Tc.Correct & inRange;
     mErr = ~Tc.Correct & inRange;
-    hRep = scatter(colorTrial(mRep), Tc.RT(mRep), 14, [0.6 0.6 0.6]);
-    hErr = scatter(colorTrial(mErr), Tc.RT(mErr), 30, 'r', 'x', 'LineWidth', 1.2);
-    hNon = scatter(colorTrial(m), Tc.RT(m), 26, col, 'filled', 'MarkerEdgeColor', 'k');
+    scatter(colorTrial(mRep), Tc.RT(mRep), 14, [0.6 0.6 0.6]);
+    scatter(colorTrial(mErr), Tc.RT(mErr), 30, 'r', 'x', 'LineWidth', 1.2);
+    scatter(colorTrial(m), Tc.RT(m), 26, col, 'filled', 'MarkerEdgeColor', 'k');
     xlim(ax, [0 100]); ylim(ax, [0 rt_max]); grid on;
     ylabel('RT [ms]');
     title(sprintf('Color %g: RT', c));
-    rtLegends(end+1) = legend([hNon, hRep, hErr], {'Nonsuccessive', 'Successive', 'Wrong'}, ...
-        'Location', 'southeast', 'FontSize', 7); %#ok<AGROW>
     if isLast, xlabel('Trial Progress, % (this color)'); end
 
     % Correct/wrong and moving-average accuracy
@@ -1017,24 +1014,35 @@ end
 
 sgtitle(sprintf(['%s | Pair 5 | Set %d   (P = Peak 0 deg, T = Trough +/-180 deg)\n' ...
     'Phase: ter Wal et al. 2021 (dot = correct, LOO; x = incorrect)'], subj_display, setn));
-
-% Make the RT legend background semi-transparent (must be set after rendering)
-drawnow;
-for k = 1:numel(rtLegends)
-    setLegendTransparency(rtLegends(k), legendTransparency);
-end
 saveas(fh, outPath);
 if strcmp(figVisible, 'off'), close(fh); end
+
+% RT legend in its own window (kept off the RT plots so it does not cover data)
+[outDir, outName] = fileparts(outPath);
+plotRTLegend(colors, setn, subj_display, getColor, getColorName, figVisible, ...
+    fullfile(outDir, [outName '_RTLegend.png']));
 end
 
-function setLegendTransparency(lgd, transparency)
-% Legend has no public alpha property; this uses the BoxFace primitive.
-% Rendered (and saved) correctly after drawnow; silently skipped if unsupported.
-try
-    lgd.BoxFace.ColorType = 'truecoloralpha';
-    lgd.BoxFace.ColorData = uint8([255; 255; 255; round(255 * (1 - transparency))]);
-catch
+function plotRTLegend(colors, setn, subj_display, getColor, getColorName, figVisible, outPath)
+% Legend-only figure for the per-color RT panels of plotSetByColor.
+nC = numel(colors);
+fh = figure('Name', sprintf('RT legend - %s - Set %d', subj_display, setn), 'Visible', figVisible);
+set(fh, 'Position', [1320, 300, 260, 60 + 22 * (nC + 2)], 'Color', 'w');
+ax = axes(fh); hold(ax, 'on');
+h = gobjects(0); lbl = {};
+for c = colors
+    h(end+1) = scatter(ax, NaN, NaN, 26, getColor(c), 'filled', 'MarkerEdgeColor', 'k'); %#ok<AGROW>
+    lbl{end+1} = sprintf('Nonsuccessive: Color %g (%s)', c, getColorName(c)); %#ok<AGROW>
 end
+h(end+1) = scatter(ax, NaN, NaN, 14, [0.6 0.6 0.6]);
+lbl{end+1} = 'Successive (correct)';
+h(end+1) = scatter(ax, NaN, NaN, 30, 'r', 'x', 'LineWidth', 1.2);
+lbl{end+1} = 'Wrong';
+axis(ax, 'off');
+lgd = legend(ax, h, lbl, 'Location', 'west', 'FontSize', 9, 'Box', 'off');
+title(lgd, sprintf('RT  (Set %d)', setn));
+saveas(fh, outPath);
+if strcmp(figVisible, 'off'), close(fh); end
 end
 
 function [xAcc, yAcc] = movingAccuracy(trialNo, correct, win)

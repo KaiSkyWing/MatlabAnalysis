@@ -6,6 +6,7 @@ clear all;
 
 
 wmload = 3;
+minRowsColorCheck = 150;  % CSV の行数がこれ以上のときだけ「全色が出たか」をチェック（未満なら全色既出とみなし1試行目から解析）
 allsets = [nan, 8, 5, 4, 3, 3, 2, 2];
 trialseach = [nan, 40, 60, 80 100 120 140 160];
 addpath(genpath('/Users/kaiida/Documents/MATLAB/RetrievalRhythm-2ndTerm/exgfit.m'));
@@ -233,34 +234,39 @@ for setn = 1:max_sets
     end
     % --- END AUTOMATIC RT UNIT CONVERSION ---
     
-    % 1. Find the WMload unique color identifiers used in the entire set.
-    all_color_indices = cues(:, 3);
-    unique_identifiers = unique(all_color_indices(~isnan(all_color_indices)));
+    if size(cues,1) >= minRowsColorCheck
+        % 1. Find the WMload unique color identifiers used in the entire set.
+        all_color_indices = cues(:, 3);
+        unique_identifiers = unique(all_color_indices(~isnan(all_color_indices)));
     
-    if length(unique_identifiers) > wmload
-        unique_identifiers = unique_identifiers(1:wmload);
-    elseif length(unique_identifiers) < wmload
-        warning('Set %d contains fewer than %d unique color identifiers.', setn, wmload);
-    end
-    
-    appeared_map = containers.Map('KeyType', 'double', 'ValueType', 'logical');
-    for id = unique_identifiers'
-        appeared_map(id) = false;
-    end
-    
-    completeidx = 0;
-    
-    for i = 1:length(cues)
-        current_color_index = cues(i, 3);
-        
-        if isKey(appeared_map, current_color_index)
-            appeared_map(current_color_index) = true;
+        if length(unique_identifiers) > wmload
+            unique_identifiers = unique_identifiers(1:wmload);
+        elseif length(unique_identifiers) < wmload
+            warning('Set %d contains fewer than %d unique color identifiers.', setn, wmload);
         end
-        
-        if all(cell2mat(appeared_map.values))
-            completeidx = i;
-            break;
+    
+        appeared_map = containers.Map('KeyType', 'double', 'ValueType', 'logical');
+        for id = unique_identifiers'
+            appeared_map(id) = false;
         end
+    
+        completeidx = 0;
+    
+        for i = 1:length(cues)
+            current_color_index = cues(i, 3);
+        
+            if isKey(appeared_map, current_color_index)
+                appeared_map(current_color_index) = true;
+            end
+        
+            if all(cell2mat(appeared_map.values))
+                completeidx = i;
+                break;
+            end
+        end
+    else
+        % 行数 < minRowsColorCheck: 全色が既に出た前提で1試行目から解析
+        completeidx = 1;
     end
     
     if completeidx == 0
@@ -351,7 +357,7 @@ else
     participantName = dataDirName;
 end
 
-fig1name = sprintf('%s_%sy_%dpair_freq', participantName, ageNum, wmload);
+fig1name = sprintf('%sy_%s_%dpair_freq', ageNum, participantName, wmload);
 freqFigures{end + 1} = figure('Name', fig1name); % Main figure (RT-TFM analysis)
 freqFileNames{end + 1} = fig1name;
 set(gcf,'Position',[50,100,1600,350]);
@@ -395,7 +401,7 @@ rt_cutoff_filter = cues_all(:, 2) < 2500 & cues_all(:, 2) > 0;
 
 
 % --- (5b) RAW RT STRIP PLOT (NEW, SEPARATE FIGURE) ---
-fig2name = sprintf('%s_%sy_%dpair_dist', participantName, ageNum, wmload);
+fig2name = sprintf('%sy_%s_%dpair_dist', ageNum, participantName, wmload);
 distFigures{end + 1} = figure('Name', fig2name);
 distFileNames{end + 1} = fig2name;
 set(gcf,'Position',[100, 100, 700, 500]); 

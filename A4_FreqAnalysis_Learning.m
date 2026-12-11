@@ -23,6 +23,7 @@ learningPair      = 5;     % pair condition used for Learning
 learningNSets     = 3;     % number of sets
 learningNPerEnd   = 10;    % trials taken from beginning / ending of each set
 learningTrimStart = true;  % true: drop trials before all colors appeared (same as other conditions)
+minRowsColorCheck = 150;  % CSV の行数がこれ以上のときだけ「全色が出たか」をチェック（未満なら全色既出とみなし1試行目から解析）
 
 % Determine data directory relative to this script so relative paths work
 mf = mfilename('fullpath');
@@ -120,27 +121,32 @@ for setn = 1:max_sets
         disp(['Set ' num2str(setn) ': RT data converted from seconds to milliseconds.']);
     end
 
-    % Find the trial at which all WMload colors have appeared
-    all_color_indices = cues(:, 3);
-    unique_identifiers = unique(all_color_indices(~isnan(all_color_indices)));
-    if length(unique_identifiers) > wmload
-        unique_identifiers = unique_identifiers(1:wmload);
-    elseif length(unique_identifiers) < wmload
-        warning('Set %d contains fewer than %d unique color identifiers.', setn, wmload);
-    end
-    appeared_map = containers.Map('KeyType', 'double', 'ValueType', 'logical');
-    for id = unique_identifiers'
-        appeared_map(id) = false;
-    end
-    completeidx = 0;
-    for i = 1:size(cues,1)
-        if isKey(appeared_map, cues(i,3))
-            appeared_map(cues(i,3)) = true;
+    if size(cues,1) >= minRowsColorCheck
+        % Find the trial at which all WMload colors have appeared
+        all_color_indices = cues(:, 3);
+        unique_identifiers = unique(all_color_indices(~isnan(all_color_indices)));
+        if length(unique_identifiers) > wmload
+            unique_identifiers = unique_identifiers(1:wmload);
+        elseif length(unique_identifiers) < wmload
+            warning('Set %d contains fewer than %d unique color identifiers.', setn, wmload);
         end
-        if all(cell2mat(appeared_map.values))
-            completeidx = i;
-            break;
+        appeared_map = containers.Map('KeyType', 'double', 'ValueType', 'logical');
+        for id = unique_identifiers'
+            appeared_map(id) = false;
         end
+        completeidx = 0;
+        for i = 1:size(cues,1)
+            if isKey(appeared_map, cues(i,3))
+                appeared_map(cues(i,3)) = true;
+            end
+            if all(cell2mat(appeared_map.values))
+                completeidx = i;
+                break;
+            end
+        end
+    else
+        % 行数 < minRowsColorCheck: 全色が既に出た前提で1試行目から解析
+        completeidx = 1;
     end
     if completeidx == 0
         warning('Complete index not found in set %d. Skipping set.', setn);
