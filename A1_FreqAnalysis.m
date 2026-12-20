@@ -16,6 +16,16 @@ load('darktones.mat');
 load('freqpositions.mat');
 lw = 3;
 subjid = "79_Hajime";
+
+% ---- Fig 2C / 2D (論文 Fig. 2c, 2d と同じ図) の設定: Group mode のときだけ描画 ----
+fig2_oldAgeThreshold   = 65;     % フォルダ名の先頭の年齢がこれ以上なら Old, 未満なら Young
+fig2_requireAllPairs   = true;   % true: 選んだ pair をすべて持つ参加者だけを使う
+                                 %       (pair3,4,5 を選べば Exp1 の参加者だけになり、pair5 のみの Exp2 参加者は除かれる)
+fig2_sigLine           = 1.96;   % 個人の peak z の有意ライン (表示と人数集計のみ)
+fig2_freqLim           = [3 20]; % Fig 2C の横軸 [Hz]
+fig2_conds             = {'non'};% Fig 2C に描く条件: {'non'} / {'suc','non'}
+fig2Res = struct('name', {}, 'age', {}, 'group', {}, 'pair', {}, 'cond', {}, ...
+    'f', {}, 'psdz', {}, 'zTA', {}, 'peakZ', {}, 'peakF', {}, 'nRT', {}, 'HR', {}, 'medRT', {});
 % cues will be initialized per-selected WM load below
 cues_all = [];
 cues_same = [];
@@ -52,23 +62,48 @@ else
     if isGroup
         % Select the group folder; every subfolder holding *_pairN_setM.csv
         % files is treated as one participant.
-        groupDir = uigetdir(defaultMyDatas, 'Select group folder containing participant folders');
-        if isequal(groupDir, 0)
-            error('No directory selected. Aborting.');
+        % 複数のグループフォルダ (例: 若年のフォルダと高齢のフォルダ) を続けて選べる。
+        % Young / Old はフォルダ名の先頭の年齢で決める (fig2_oldAgeThreshold)。
+        groupDirs = {};
+        startDir = defaultMyDatas;
+        while true
+            if isempty(groupDirs)
+                dlgTitle = 'Select group folder containing participant folders';
+            else
+                dlgTitle = 'Select another group folder (e.g. the Old group)';
+            end
+            gd = uigetdir(startDir, dlgTitle);
+            if isequal(gd, 0)
+                if isempty(groupDirs)
+                    error('No directory selected. Aborting.');
+                end
+                break;
+            end
+            if ~any(strcmp(groupDirs, gd))
+                groupDirs{end + 1} = gd; %#ok<AGROW>
+            end
+            startDir = fileparts(gd);
+            addMore = questdlg(sprintf('%d folder(s) selected. Add another group folder?', numel(groupDirs)), ...
+                'Group folders', 'Add another', 'Done', 'Done');
+            if ~strcmp(addMore, 'Add another'), break; end
         end
-        subEntries = dir(groupDir);
-        subEntries = subEntries([subEntries.isdir] & ~startsWith({subEntries.name}, '.'));
+        groupDir = groupDirs{1};
         participantDirs = {};
-        for k = 1:numel(subEntries)
-            cand = fullfile(groupDir, subEntries(k).name);
-            if ~isempty(dir(fullfile(cand, '*_pair*_set*.csv')))
-                participantDirs{end + 1} = cand; %#ok<AGROW>
+        for gIdx = 1:numel(groupDirs)
+            subEntries = dir(groupDirs{gIdx});
+            subEntries = subEntries([subEntries.isdir] & ~startsWith({subEntries.name}, '.'));
+            for k = 1:numel(subEntries)
+                cand = fullfile(groupDirs{gIdx}, subEntries(k).name);
+                if ~isempty(dir(fullfile(cand, '*_pair*_set*.csv')))
+                    participantDirs{end + 1} = cand; %#ok<AGROW>
+                end
             end
         end
         if isempty(participantDirs)
-            error('No participant folders with "_pairN_setM.csv" files found in %s', groupDir);
+            error('No participant folders with "_pairN_setM.csv" files found in the selected folder(s).');
         end
-        fprintf('Group mode: %d participant folder(s) found in %s\n', numel(participantDirs), groupDir);
+        fprintf('Group mode: %d participant folder(s) found in:\n', numel(participantDirs));
+        fprintf('   %s\n', groupDirs{:});
     else
         % Prompt the user to select a single participant folder.
         selectedDir = uigetdir(defaultMyDatas, 'Select participant folder containing CSV files');
@@ -136,6 +171,11 @@ if isGroup
     fprintf('\n===== Participant %d/%d: %s =====\n', pIdx, numel(participantDirs), currentParticipant);
     if isempty(pairsToRun)
         warning('No selected pairs available for %s. Skipping.', currentParticipant);
+        continue;
+    end
+    if fig2_requireAllPairs && numel(pairsToRun) < numel(chosenPairs)
+        fprintf('  [skip] %s has only %s (needs all of %s; fig2_requireAllPairs = true)\n', currentParticipant, ...
+            mat2str(pairsToRun), mat2str(chosenPairs));
         continue;
     end
 end
@@ -336,6 +376,20 @@ VarRecent = {zTFM,wtnow,iter_mean,iter_std,f,relThetaalpha,iter_relThetaalpha,re
 VarNames = {'zTFM', 'wtnow', 'iter_mean', 'iter_std', 'f', 'relThetaalpha', 'iter_relThetaalpha', 'relThetaalpha_peak', 'iter_relThetaalpha_peak', 'psdnow', 'iter_meanpsd', 'iter_stdpsd', 'psdz', 'wavenow', 'fitresults','z_thetaalpha','peak_z','peakf_z','coi'};
 [zTFM,wtnow,iter_mean,iter_std,f,relThetaalpha,iter_relThetaalpha,relThetaalpha_peak,iter_relThetaalpha_peak,psdnow,iter_meanpsd,iter_stdpsd,psdz,wavenow,Fitresults,z_thetaalpha,peak_z,peakf_z,coi] = RT_TFM_v2(rtdiff_cor, niteration, lwin, timewidth, plotyn);
 VarNonrecent = {zTFM,wtnow,iter_mean,iter_std,f,relThetaalpha,iter_relThetaalpha,relThetaalpha_peak,iter_relThetaalpha_peak,psdnow,iter_meanpsd,iter_stdpsd,psdz,wavenow,Fitresults,z_thetaalpha,peak_z,peakf_z,coi};
+% ---- DEBUG PRINT (compare with A8_LearningCurve_Acurracy_IndividualAll) ----
+[~, dbgName] = fileparts(dataDir);
+fprintf('\n===== [A1 DEBUG] %s pair%d (non-successive, correct) =====\n', dbgName, wmload);
+fprintf('  length(rtdiff_cor)        : %d\n', numel(rtdiff_cor));
+fprintf('  n after rmoutliers        : %d\n', numel(rmoutliers(rtdiff_cor)));
+fprintf('  mean / median / sum RT    : %.3f / %.3f / %.3f ms\n', ...
+    mean(rtdiff_cor), median(rtdiff_cor), sum(rtdiff_cor));
+fprintf('  first 5 RT                : %s\n', mat2str(rtdiff_cor(1:min(5,end))', 6));
+fprintf('  peak_z = %.3f at %.2f Hz\n', peak_z, peakf_z);
+fprintf('  %8s  %8s\n', 'f [Hz]', 'psdz');
+band_dbg = find(f >= 4 & f <= 13);
+for k_dbg = band_dbg(:)'
+    fprintf('  %8.2f  %8.3f\n', f(k_dbg), psdz(k_dbg));
+end
 waveidx = find(strcmp(VarNames, 'wavenow'));
 
 % ####################################################################
@@ -523,6 +577,13 @@ figure(freqFigures{end});
 % ####################################################################
 % ########################## FIGURE PLOTTING: Z-TFM ####################
 % ####################################################################
+% ---- FREQUENCY AXIS FIX: tick positions from the actual cwt frequency vector ----
+% (freqpositions.mat assumed f(1) = 1.9 Hz; with timewidth = 1:2500, f(1) = 1.09 Hz -> 8-bin shift)
+f_ax = VarRecent{find(strcmp(VarNames, 'f'))};
+posFromHz = @(hz) interp1(log(f_ax(:)), (1:numel(f_ax))', log(hz));
+pos3 = posFromHz(3); pos4 = posFromHz(4); pos8 = posFromHz(8);
+pos13 = posFromHz(13); pos16 = posFromHz(16); pos32 = posFromHz(32);
+posTop = posFromHz(20);   % upper display limit (old fixed index 35 = 20 Hz under the old assumption)
 zTFMidx = find(strcmp(VarNames, 'zTFM'));
 coiidx = find(strcmp(VarNames, 'coi'));
 coi = VarRecent{coiidx};
@@ -533,7 +594,7 @@ imagesc(VarRecent{zTFMidx});
     axis xy
     yticks([pos4,pos8,pos16,pos32]);
     yticklabels([4,8,16,32]);
-    ylim([pos3 35]);
+    ylim([pos3 posTop]);
     set(gca,'FontSize',fsize);
     ax = gca;
     ax.LineWidth = 2;
@@ -558,7 +619,7 @@ imagesc(VarNonrecent{zTFMidx});
     axis xy
     yticks([pos4,pos8,pos16,pos32]);
     yticklabels([4,8,16,32]);
-    ylim([pos3 35]);
+    ylim([pos3 posTop]);
     set(gca,'FontSize',fsize);
     ax = gca;
     ax.LineWidth = 2;
@@ -590,7 +651,7 @@ hold on;
     plot(psdnow,'LineWidth',5,'Color',darktones{dkt});
     xticks([pos4,pos8,pos16,pos32]);
     xticklabels([4,8,16,32]);
-    xlim([pos3 35]);
+    xlim([pos3 posTop]);
     ax = gca;
     ax.LineWidth = 2;
     ax.TickDir = 'out';
@@ -612,7 +673,7 @@ hold on;
     plot(psdnow,'LineWidth',5,'Color',darktones{dkt});
     xticks([pos4,pos8,pos16,pos32]);
     xticklabels([4,8,16,32]);
-    xlim([pos3 35]);
+    xlim([pos3 posTop]);
     ax = gca;
     ax.LineWidth = 2;
     ax.TickDir = 'out';
@@ -631,7 +692,7 @@ hold on;
     xticks([pos4,pos8,pos16,pos32]);
     xticklabels([4,8,16,32]);
     ylim([-2.5 4]);
-    xlim([pos3 35]);
+    xlim([pos3 posTop]);
     ax = gca;
     ax.LineWidth = 2;
     ax.TickDir = 'out';
@@ -650,7 +711,7 @@ hold on;
     xticks([pos4,pos8,pos16,pos32]);
     xticklabels([4,8,16,32]);
     ylim([-2.5 4]);
-    xlim([pos3 35]);
+    xlim([pos3 posTop]);
     ax = gca;
     ax.LineWidth = 2;
     ax.TickDir = 'out';
@@ -659,6 +720,32 @@ hold on;
     xlabel('Frequency [Hz]');
     ylabel('Z-Amp. [a.u.]');
     set(gca,'FontSize',fsize);
+
+% ---- Fig 2C / 2D 用に、この参加者・この pair の結果をためる ----
+if isGroup
+    ageVal = str2double(ageNum);
+    if isnan(ageVal)
+        grpName = 'Unknown';
+    elseif ageVal >= fig2_oldAgeThreshold
+        grpName = 'Old';
+    else
+        grpName = 'Young';
+    end
+    condVars  = {VarRecent, VarNonrecent};
+    condNames = {'suc', 'non'};
+    condHR    = [aveHRsame, aveHRdiff];
+    condMed   = [medianRTsame, medianRTdiff];
+    condN     = [numel(rtsame_cor), numel(rtdiff_cor)];
+    for cc = 1:2
+        V = condVars{cc};
+        fig2Res(end + 1) = struct('name', dataDirName, 'age', ageVal, 'group', grpName, ...
+            'pair', wmload, 'cond', condNames{cc}, ...
+            'f', V{strcmp(VarNames, 'f')}(:), 'psdz', V{strcmp(VarNames, 'psdz')}(:), ...
+            'zTA', V{strcmp(VarNames, 'z_thetaalpha')}, 'peakZ', V{strcmp(VarNames, 'peak_z')}, ...
+            'peakF', V{strcmp(VarNames, 'peakf_z')}, 'nRT', condN(cc), ...
+            'HR', condHR(cc), 'medRT', condMed(cc)); %#ok<SAGROW>
+    end
+end
 
 catch ME
     if ~isGroup
@@ -716,4 +803,182 @@ else
     for k = 1:numel(distFigures)
         saveas(distFigures{k}, fullfile(outputDir, [distFileNames{k} '.png']));
     end
+end
+% ####################################################################
+% ############ GROUP FIGURES: Fig 2C and Fig 2D (論文 Fig. 2c, 2d) ######
+% ####################################################################
+% Group mode のときだけ描く。
+%   Fig 2C: 各参加者の RT 分布の周波数パワー (psdz = サロゲートに対する z) を周波数ごとに描く。
+%           細線 = 個人, 太線 = 群平均。行 = Young / Old, 列 = pair。
+%   Fig 2D: 行動 theta-alpha value (z_thetaalpha: 4-13 Hz のパワー和をサロゲートで z 化) を
+%           pair x successive/non-successive x 群 で棒 (平均) + 点 (個人) で描く。
+%           * は 0 より大きいかの片側 Wilcoxon 符号順位検定 (論文と同じ)。
+%           群間 (Young vs Old) は両側 Wilcoxon 順位和検定。人数が少ないので参考値。
+if isGroup && ~isempty(fig2Res)
+    T2 = struct2table(rmfield(fig2Res, {'f', 'psdz'}));
+    grpOrder = {'Young', 'Old', 'Unknown'};
+    grpsPresent = grpOrder(ismember(grpOrder, unique(T2.group)));
+    pairsPresent = unique(T2.pair)';
+    nG = numel(grpsPresent); nP = numel(pairsPresent);
+    condLabel = struct('suc', 'Successive', 'non', 'Non-successive');
+    condCol   = struct('suc', darktones{1}, 'non', darktones{7});
+    okLen = arrayfun(@(r) numel(r.psdz) > 1, fig2Res);   % RT_TFM_v2 が NaN を返した (データ空) ものを除く
+    fAx = fig2Res(find(okLen, 1)).f;
+
+    % ---------------- Fig 2C ----------------
+    figC = figure('Name', 'Fig2C_FrequencyPower', 'Color', 'w', ...
+        'Position', [60 80 330 * nP + 80, 280 * nG + 60]);
+    for gi = 1:nG
+        for pi_ = 1:nP
+            ax = subplot(nG, nP, (gi - 1) * nP + pi_); hold(ax, 'on');
+            patch(ax, [4 13 13 4], [-10 -10 10 10], [0.92 0.92 0.92], 'EdgeColor', 'none', ...
+                'HandleVisibility', 'off');
+            yline(ax, 0, 'Color', [0.5 0.5 0.5], 'HandleVisibility', 'off');
+            hMean = gobjects(0); lgd = {};
+            for ci = 1:numel(fig2_conds)
+                cnd = fig2_conds{ci};
+                sel = find(strcmp({fig2Res.group}, grpsPresent{gi}) & [fig2Res.pair] == pairsPresent(pi_) ...
+                    & strcmp({fig2Res.cond}, cnd) & okLen);
+                if isempty(sel), continue; end
+                Z = [fig2Res(sel).psdz];                     % freq x participants
+                for s = 1:size(Z, 2)
+                    plot(ax, fAx, Z(:, s), '-', 'Color', [condCol.(cnd) 0.35], 'LineWidth', 0.8, ...
+                        'HandleVisibility', 'off');
+                end
+                hMean(end + 1) = plot(ax, fAx, mean(Z, 2, 'omitnan'), '-', 'Color', condCol.(cnd), ...
+                    'LineWidth', 3); %#ok<AGROW>
+                lgd{end + 1} = sprintf('%s (n = %d)', condLabel.(cnd), size(Z, 2)); %#ok<AGROW>
+            end
+            set(ax, 'XScale', 'log');
+            xlim(ax, fig2_freqLim); ylim(ax, [-3 5]);
+            xticks(ax, [4 8 16]);
+            xlabel(ax, 'Frequency [Hz]'); ylabel(ax, 'Z amp. [a.u.]');
+            title(ax, sprintf('%s, %d-pair', grpsPresent{gi}, pairsPresent(pi_)), 'FontWeight', 'normal');
+            if ~isempty(hMean), legend(ax, hMean, lgd, 'Box', 'off', 'Location', 'northeast', 'FontSize', 8); end
+            ax.LineWidth = 1.5; ax.TickDir = 'out'; ax.FontName = 'arial'; ax.FontSize = 10; box(ax, 'off');
+        end
+    end
+    sgtitle(figC, 'Frequency power of RT distributions (thin: individuals, thick: mean; gray: 4-13 Hz)');
+    saveas(figC, fullfile(outputDir, 'Fig2C_FrequencyPower.png'));
+
+    % ---------------- Fig 2D ----------------
+    figD = figure('Name', 'Fig2D_ThetaAlphaValue', 'Color', 'w', 'Position', [100 100 220 * nP + 260, 420]);
+    ax = axes(figD); hold(ax, 'on');
+    conds = {'suc', 'non'};
+    nSlot = nG * 2;
+    slotW = 0.8 / nSlot;
+    offs  = ((1:nSlot) - (nSlot + 1) / 2) * slotW;
+    mk = {'o', '^', 's'};
+    hLeg = gobjects(0); legTxt = {};
+    allVals = T2.zTA(isfinite(T2.zTA));
+    yTop = max([allVals; 1]) + 0.6;
+    yBot = min([allVals; -1]) - 0.4;
+    statRows = {};
+    for pi_ = 1:nP
+        for gi = 1:nG
+            for ci = 1:2
+                slot = (gi - 1) * 2 + ci;
+                x0 = pi_ + offs(slot);
+                v = T2.zTA(strcmp(T2.group, grpsPresent{gi}) & T2.pair == pairsPresent(pi_) & strcmp(T2.cond, conds{ci}));
+                v = v(isfinite(v));
+                if isempty(v), continue; end
+                col = condCol.(conds{ci});
+                if gi == 1, fc = col; fa = 0.35; else, fc = 'w'; fa = 1; end   % Young: 塗り, Old: 白抜き
+                hb = bar(ax, x0, mean(v), slotW * 0.85, 'FaceColor', fc, 'FaceAlpha', fa, 'EdgeColor', col, 'LineWidth', 1.5);
+                if numel(v) > 1
+                    errorbar(ax, x0, mean(v), std(v) / sqrt(numel(v)), 'k', 'LineWidth', 1.2, 'CapSize', 4, ...
+                        'HandleVisibility', 'off');
+                end
+                jit = (rand(size(v)) - 0.5) * slotW * 0.6;
+                scatter(ax, x0 + jit, v, 18, 'Marker', mk{gi}, 'MarkerFaceColor', col, 'MarkerEdgeColor', 'k', 'HandleVisibility', 'off');
+                p1 = signrank(v, 0, 'tail', 'right');      % 片側: theta-alpha value > 0
+                st = pStars(p1);
+                if ~isempty(st)
+                    text(ax, x0, yTop - 0.3, st, 'HorizontalAlignment', 'center', 'FontSize', 12, 'Color', col);
+                end
+                if pi_ == 1
+                    hLeg(end + 1) = hb; %#ok<AGROW>
+                    legTxt{end + 1} = sprintf('%s, %s', grpsPresent{gi}, condLabel.(conds{ci})); %#ok<AGROW>
+                end
+                statRows(end + 1, :) = {grpsPresent{gi}, pairsPresent(pi_), conds{ci}, numel(v), mean(v), std(v), ...
+                    p1, sum(T2.peakZ(strcmp(T2.group, grpsPresent{gi}) & T2.pair == pairsPresent(pi_) ...
+                    & strcmp(T2.cond, conds{ci})) > fig2_sigLine)}; %#ok<AGROW>
+            end
+        end
+        % Young vs Old (両側 Wilcoxon 順位和検定)
+        if all(ismember({'Young', 'Old'}, grpsPresent))
+            for ci = 1:2
+                vy = T2.zTA(strcmp(T2.group, 'Young') & T2.pair == pairsPresent(pi_) & strcmp(T2.cond, conds{ci}));
+                vo = T2.zTA(strcmp(T2.group, 'Old')   & T2.pair == pairsPresent(pi_) & strcmp(T2.cond, conds{ci}));
+                vy = vy(isfinite(vy)); vo = vo(isfinite(vo));
+                if numel(vy) >= 2 && numel(vo) >= 2
+                    pG = ranksum(vy, vo);
+                    if pG < 0.05
+                        sY = find(strcmp(grpsPresent, 'Young')); sO = find(strcmp(grpsPresent, 'Old'));
+                        xa = pi_ + offs((sY - 1) * 2 + ci); xb = pi_ + offs((sO - 1) * 2 + ci);
+                        yb = yTop + 0.1 + 0.35 * (ci - 1);
+                        plot(ax, [xa xa xb xb], [yb - 0.1 yb yb yb - 0.1], 'k-', 'LineWidth', 1, 'HandleVisibility', 'off');
+                        text(ax, mean([xa xb]), yb + 0.05, pStars(pG), 'HorizontalAlignment', 'center', ...
+                            'VerticalAlignment', 'bottom', 'FontSize', 11);
+                    end
+                end
+            end
+        end
+    end
+    yline(ax, 0, 'k-', 'HandleVisibility', 'off');
+    xlim(ax, [0.4, nP + 0.6]); ylim(ax, [yBot, yTop + 0.9]);
+    xticks(ax, 1:nP); xticklabels(ax, arrayfun(@num2str, pairsPresent, 'UniformOutput', false));
+    xlabel(ax, '#pair'); ylabel(ax, 'Behav. theta-alpha value');
+    legend(ax, hLeg, legTxt, 'Box', 'off', 'Location', 'northwest', 'FontSize', 9);
+    ax.LineWidth = 1.5; ax.TickDir = 'out'; ax.FontName = 'arial'; ax.FontSize = 12; box(ax, 'off');
+    title(ax, sprintf(['color: one-tailed signrank > 0;  black bracket: Young vs Old ranksum\n' ...
+        '* p<.05  ** p<.01  *** p<.001']), 'FontWeight', 'normal', 'FontSize', 9);
+    saveas(figD, fullfile(outputDir, 'Fig2D_ThetaAlphaValue.png'));
+
+    % ---------------- 統計を Command Window に ----------------
+    fprintf('\n==================== Fig 2D statistics (behavioral theta-alpha value) ====================\n');
+    fprintf('%-6s %5s %-5s %4s %8s %8s %12s %12s\n', 'Group', 'pair', 'cond', 'n', 'mean', 'SD', 'p(>0, 1-t)', sprintf('#peakZ>%.2f', fig2_sigLine));
+    for r = 1:size(statRows, 1)
+        fprintf('%-6s %5d %-5s %4d %8.2f %8.2f %12.4f %9d/%d\n', statRows{r, 1}, statRows{r, 2}, statRows{r, 3}, ...
+            statRows{r, 4}, statRows{r, 5}, statRows{r, 6}, statRows{r, 7}, statRows{r, 8}, statRows{r, 4});
+    end
+    if all(ismember({'Young', 'Old'}, grpsPresent))
+        fprintf('\nYoung vs Old (two-sided Wilcoxon rank-sum; g = Hedges'' g, Old - Young)\n');
+        for pi_ = 1:nP
+            for ci = 1:2
+                vy = T2.zTA(strcmp(T2.group, 'Young') & T2.pair == pairsPresent(pi_) & strcmp(T2.cond, conds{ci}));
+                vo = T2.zTA(strcmp(T2.group, 'Old')   & T2.pair == pairsPresent(pi_) & strcmp(T2.cond, conds{ci}));
+                vy = vy(isfinite(vy)); vo = vo(isfinite(vo));
+                if numel(vy) >= 2 && numel(vo) >= 2
+                    fprintf('  %d-pair %-4s: Young %.2f (n=%d) vs Old %.2f (n=%d), p = %.4f, g = %.2f\n', ...
+                        pairsPresent(pi_), conds{ci}, mean(vy), numel(vy), mean(vo), numel(vo), ranksum(vy, vo), hedgesG(vy, vo));
+                else
+                    fprintf('  %d-pair %-4s: not enough participants (Young n=%d, Old n=%d)\n', ...
+                        pairsPresent(pi_), conds{ci}, numel(vy), numel(vo));
+                end
+            end
+        end
+    end
+    writetable(T2, fullfile(outputDir, 'Fig2CD_summary.csv'));
+    save(fullfile(outputDir, 'Fig2CD_results.mat'), 'fig2Res', 'T2', 'statRows');
+    fprintf('Fig 2C / 2D and summary saved to %s\n', outputDir);
+end
+
+% ####################################################################
+% ######################### LOCAL FUNCTIONS ##########################
+% ####################################################################
+function s = pStars(p)
+if isnan(p) || p >= 0.05, s = '';
+elseif p < 0.001, s = '***';
+elseif p < 0.01,  s = '**';
+else,             s = '*';
+end
+end
+
+function g = hedgesG(x, y)
+% (mean(y) - mean(x)) / pooled SD, small-sample corrected
+nx = numel(x); ny = numel(y); N = nx + ny;
+if nx < 2 || ny < 2, g = NaN; return; end
+sp = sqrt(((nx - 1) * var(x) + (ny - 1) * var(y)) / (N - 2));
+g = (mean(y) - mean(x)) / sp * (1 - 3 / (4 * N - 9));
 end

@@ -21,7 +21,7 @@ significantline   = -Inf; % peak_z threshold (A8 default)
 onlySignificant   = true;  % true: skip participants without significant rhythm (as A8)
                            % false: plot everyone, title marks "n.s."
 reactionTimeColumn = 2;
-showStats         = false; % true: show statistics in figures (V-test V/p, peak z, n.s. mark)
+showStats         = true; % true: show statistics in figures (V-test V/p, peak z, n.s. mark)
 accuracyWindow = 5;        % moving-average window for Accuracy [trials] (same as A10)
 nBins    = 12;             % 30 deg bins (same as Fig 3f)
 binEdges = linspace(-pi, pi, nBins + 1);
